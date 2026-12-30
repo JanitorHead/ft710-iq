@@ -2,16 +2,11 @@
 
 It alternates the original LEVEL with others and fits a line to the noise and to the strongest signal. An independent check that touches nothing: the noise of an FFT
 without averaging has a deviation of 5.57 dB, whatever the scale.   usage: measure_db.py [libft4222.so]"""
-import os, select, signal, sys, time, glob; os.environ["QT_QPA_PLATFORM"] = "offscreen"; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../viewer")); import viewer as V, stream, reader, numpy as np
+import os, signal, sys, time, glob; os.environ["QT_QPA_PLATFORM"] = "offscreen"; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../viewer")); import viewer as V, stream, reader, numpy as np
 def bail(*_): raise SystemExit("signal")
 for x in (signal.SIGTERM, signal.SIGHUP): signal.signal(x, bail)
 cat = V.Cat(sorted(glob.glob(V.CAT_PORT))[0])
-def ask(q):
-    while select.select([cat.fd], [], [], .02)[0]: os.read(cat.fd, 999)
-    cat.send(q); b = b""; e = time.monotonic() + .7
-    while time.monotonic() < e and not b.endswith(b";"):
-        if select.select([cat.fd], [], [], .05)[0]: b += os.read(cat.fd, 99)
-    return b.decode(errors="replace")
+def ask(q): return q[:-1] + (cat.ask(q) or "") + ";"
 KEYS = "FA; FD001; SS05; SS06; SS04; TX;".split(); old = {k: ask(k) for k in KEYS}; print("before ", old); base = old["SS04;"]
 if old["TX;"] != "TX0;" or len(base) != 10 or base[:4] != "SS04": raise SystemExit("the radio is not in the state expected: nothing written")
 dev = reader.Ft4222(reader.library()); units = stream.Units()

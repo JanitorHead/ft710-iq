@@ -13,16 +13,19 @@ ZONES = [(0, 10, 280, 80, "meter"), (282, 10, 96, 50, "VFO A"), (382, 10, 104, 5
 
 class Hand:
     """What is being pressed. put() queues states; the timer hands them over one by one, each long enough to be seen."""
-    def __init__(self, send): self.send = send; self.q = collections.deque(); self.now = {}; self.number = 0; self.t = 0.; self.timer = QTimer(); self.timer.timeout.connect(self.step); self.timer.start(10)
+    def __init__(self, send): self.send = send; self.q = collections.deque(); self.now = {}; self.number = 0; self.t = 0.; self.least = HOLD; self.timer = QTimer(); self.timer.timeout.connect(self.step); self.timer.start(10)
     def put(self, **k):
-        if self.q and self.q[-1].get("down") and k.get("down"): self.q[-1] = k      # the finger moves: only the last place matters
+        if self.q and self.q[-1].get("down") and k.get("down") and "hold" not in self.q[-1]: self.q[-1] = k      # the finger moves: only the last place matters
         else: self.q.append(k)
     def turn(self, knob, steps):
         if self.q and self.q[-1].get("knob") == knob and abs(self.q[-1]["steps"] + steps) < 100: self.q[-1]["steps"] += steps; return
         self.number = self.number + 1 & 255; self.put(**{**{k: v for k, v in (self.q[-1] if self.q else self.now).items() if k in ("x", "y", "down", "key")}, "knob": knob, "steps": steps, "number": self.number})
+    def order(self, states):
+        """From catport.py: states with their "hold", the seconds each must last."""
+        for s in states: self.turn(s["knob"], s["steps"]) if "knob" in s else self.q.append(dict(s))
     def step(self):
-        if self.q and time.monotonic() - self.t >= HOLD: self.now = {"number": self.number, **self.q.popleft()}; self.t = time.monotonic(); self.send(remote.message(**self.now))
-    def let_go(self): self.q.clear(); self.now = {}; self.send(remote.message(number=self.number))
+        if self.q and time.monotonic() - self.t >= self.least: k = self.q.popleft(); self.least = k.pop("hold", HOLD); self.now = {"number": self.number, **k}; self.t = time.monotonic(); self.send(remote.message(**self.now))
+    def let_go(self): self.q.clear(); self.least = HOLD; self.now = {}; self.send(remote.message(number=self.number))
 
 class Screen(QWidget):
     picture = Signal(object)
@@ -62,8 +65,8 @@ class Knob(QLabel):
         if n: self.hand.turn(self.n, n)
 
 class Panel(QWidget):
-    def __init__(self, send, settings=None):
-        super().__init__(); self.setObjectName("panel"); self.setAttribute(Qt.WA_StyledBackground); self.setWindowTitle("FT-710 screen"); self.hand = Hand(send); self.screen = Screen(self.hand); self.settings = settings; self.keys = {}
+    def __init__(self, hand, settings=None):
+        super().__init__(); self.setObjectName("panel"); self.setAttribute(Qt.WA_StyledBackground); self.setWindowTitle("FT-710 screen"); self.hand = hand; self.screen = Screen(self.hand); self.settings = settings; self.keys = {}
         v = QVBoxLayout(self); v.addWidget(self.screen, 1); g = QGridLayout(); v.addLayout(g)
         for i, row in enumerate(ROWS):
             for j, n in enumerate(row):

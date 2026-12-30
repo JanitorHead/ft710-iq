@@ -138,15 +138,30 @@ venv/bin/python viewer/viewer.py                 # the radio
 - Only one program can read the scope at a time.
 - All options: `viewer.py --help`. To add it to the applications menu: `PYTHON=$PWD/venv/bin/python viewer/install.sh`.
 
-### The radio's screen, from the PC
+### Everything Yaesu's CAT leaves out
 
-The **Radio screen** button opens the panel: click to touch, wheel for the FUNC knob, and buttons for the front keys, so every menu is within reach of the mouse.
-The picture comes from a capture card on the radio's EXT-DISPLAY socket; without one you get the outline of the touch areas. It needs display 01-93, which has only run in simulation so far.
-**TUNE, MOX and PTT are refused inside the radio.**
+Menus, scope settings, long presses, soft keys: much of this radio can only be reached with a finger. Here the PC has that finger, in two ways.
+Both need display 01-93, which has only run in simulation so far.
+
+**With the mouse.** The **Radio screen** button opens the panel: click to touch, wheel for the FUNC knob, and buttons for the front keys, so every menu is within reach of the mouse.
+The picture comes from a capture card on the radio's EXT-DISPLAY socket; without one you get the outline of the touch areas.
 
 ![The radio's screen in a window, with its keys and knobs below](docs/img/panel.webp)
 
 *The window with a real picture of the radio's screen.*
+
+**With CAT commands.** `viewer.py --share-cat` opens a CAT port for other programs at `~/.cache/ft710-cat`. Yaesu's commands go to the radio as they are, so a logger can work next to the viewer, and there are new ones:
+
+| Command | What it does |
+|---|---|
+| `XP066450;` | touch the screen at x 66, y 450 (800 x 480) |
+| `XL066450;` | long touch |
+| `XD400300;` ... `XU;` | finger down, or moved; finger up |
+| `XKFUNC;` `XHNB;` | press a front key; hold it down |
+| `XN2-03;` | turn the FUNC knob three steps back (1 dial, 2 FUNC, 3 STEP) |
+| `XR;` | `XR1;` if the radio takes these orders |
+
+Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FIRMWARE UPDATE menu line.
 
 ## Take the pieces
 
@@ -157,7 +172,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 |---|---|
 | A PC program that already shows the FT-710 scope | [Stream format](docs/stream-format.md): how to turn it on and decode it. [`viewer/stream.py`](viewer/stream.py) is a reference decoder of about 100 lines |
 | Custom display firmware | [Merging with other firmware](docs/how-it-works.md#merging-with-other-firmware): `build.py --image` adds the relay after your image, and stops if both want the same hook |
-| A remote panel | [`display/remote.c`](display/remote.c) and [`viewer/remote.py`](viewer/remote.py): touch, keys and knobs from the PC in 80 lines, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
+| A remote panel | [`display/remote.c`](display/remote.c), [`viewer/remote.py`](viewer/remote.py) and [`viewer/catport.py`](viewer/catport.py): touch, keys and knobs from the PC, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
 | Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |
 

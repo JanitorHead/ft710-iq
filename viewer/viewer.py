@@ -21,8 +21,8 @@ what it receives does not cover the view. If the view is as wide as one of the r
 Up to 50 kHz, continuous, 16 bits; 100 kHz, continuous, 8 bits; 200 kHz to 1 MHz, in bursts. If nothing comes in 5 s it turns itself off and says so. Closing the viewer turns it off too.
 """
 import argparse, collections, functools, glob, json, os, select, signal, subprocess, sys, termios, threading, time
-import numpy as np, shiboken6
-from PySide6.QtCore import QPointF, QRect, QSettings, Qt, QTimer
+import numpy as np, shiboken6, catport, panel
+from PySide6.QtCore import QPointF, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPolygonF
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QGridLayout, QMainWindow, QMenu, QSlider, QToolBar, QToolButton, QWidget, QWidgetAction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import stream
@@ -275,21 +275,31 @@ class View(QWidget):
 
 class Cat:
     """CAT port of the radio (38400 8N1). It only writes the frequency (FA), scope span and mode (SS05, SS06), the start of FIX mode (FD002) and the mode of the modified FPGA; it never transmits."""
-    def __init__(self, path):
-        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(self.fd)
-        a[0] = a[1] = a[3] = 0; a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL; a[4] = a[5] = termios.B38400; termios.tcsetattr(self.fd, termios.TCSANOW, a)
+    def __init__(self, path, tap=None):
+        """tap(bytes): everything the radio says."""
+        self.tap = tap; self.heard = b""; self.new = threading.Event(); self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(self.fd)
+        a[0] = a[1] = a[3] = 0; a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL; a[4] = a[5] = termios.B38400; termios.tcsetattr(self.fd, termios.TCSANOW, a); threading.Thread(target=self.listen, daemon=True).start()
+    def listen(self):
+        while True:
+            try:
+                if not select.select([self.fd], [], [], .5)[0]: continue
+                b = os.read(self.fd, 999)
+            except OSError: return                              # cable unplugged
+            if not b: return
+            self.heard = self.heard[-999:] + b; self.new.set()
+            if self.tap: self.tap(b)
     def send(self, s): os.write(self.fd, s.encode())
     def ask(self, q):
         """What the radio answers to q ("SS06;"), without the name and the final ;. None if it does not answer."""
-        while select.select([self.fd], [], [], 0)[0]: os.read(self.fd, 999)
-        self.send(q); b = b""; end = time.monotonic() + .25
+        self.heard = b""; self.send(q); end = time.monotonic() + .25
         while time.monotonic() < end:
-            if select.select([self.fd], [], [], .02)[0]: b += os.read(self.fd, 99)
-            for m in b.decode(errors="replace").split(";")[:-1]:
+            self.new.wait(.02); self.new.clear()
+            for m in self.heard.decode(errors="replace").split(";")[:-1]:
                 if m.startswith(q[:-1]) and len(m) > len(q) - 1: return m[len(q) - 1:]
 
 
 class Main(QMainWindow):
+    order = Signal(object)
     def __init__(self, a):
         super().__init__(); self.a = a; self.setWindowTitle("FT-710"); self.q = collections.deque(maxlen=3000); self.v = View(self); self.setCentralWidget(self.v)
         self.sp = Spectrum(self.v); self.cat = self.sim = self.child = None; self.note = ""; self.click = None; self.paused = False; self.lines = 0; self.count = [0, 0, time.monotonic()]; self.first = True
@@ -315,7 +325,7 @@ class Main(QMainWindow):
         bright = slider("Brightness", -20, 20, 0, lambda x: look(level=x)); contrast = slider("Contrast", 15, 100, 70, lambda x: look(gain=115 - x)); thick = slider("Row height", 1, 6, 1, lambda x: look(per_row=x))
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
         n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
-        self.panel = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
+        self.hand = panel.Hand(self.tell); self.order.connect(self.hand.order); self.panel = None; self.said = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
         self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
                          "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x)))}
@@ -325,6 +335,7 @@ class Main(QMainWindow):
         if self.keep: self.back, self.moved = json.loads(self.keep.value("give_back", "[{}, {}]"))      # the viewer did not close properly: there are still things to give back
         hint = QLabel("wheel: span  ·  Ctrl+wheel: free zoom  ·  drag: pan  ·  click: tune  ·  double click: back to the dial"); self.statusBar().addPermanentWidget(hint)
         self.stat = QLabel(); self.statusBar().addWidget(self.stat); self.sim = self.cat = Sim(a.iq) if a.sim else None; self.rec = open(a.record, "ab") if a.record else None
+        self.port = catport.Port(a.share_cat, self.send, self.order.emit, lambda: self.said) if getattr(a, "share_cat", None) else None
         threading.Thread(target=self.reader, daemon=True).start(); self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(16)
     # ---- input
     def reader(self):
@@ -348,15 +359,15 @@ class Main(QMainWindow):
     def open_cat(self):
         if self.cat or self.a.view_only: return
         for p in [self.a.cat] if self.a.cat else sorted(glob.glob(CAT_PORT))[:1]:
-            try: self.cat = Cat(p)
+            try: self.cat = Cat(p, lambda b: self.port and self.port.answer(b))
             except OSError: pass
     def send(self, s):
         if not self.cat: return
         try: self.cat.send(s)
         except OSError: self.cat = None                         # cable unplugged: open_cat opens it again
     def open_panel(self):
-        if not self.panel: import panel; self.panel = panel.Panel(self.tell, self.keep); self.panel.setStyleSheet(self.styleSheet()); self.panel.resize(820, 640)
-        self.panel.show(); self.panel.raise_(); self.said = None
+        if not self.panel: self.panel = panel.Panel(self.hand, self.keep); self.panel.setStyleSheet(self.styleSheet()); self.panel.resize(820, 640)
+        self.panel.show(); self.panel.raise_(); self.panel.able(self.said)
     def tell(self, m):
         """A message for display/remote.c, through the reader."""
         try: self.child and (self.child.stdin.write(m), self.child.stdin.flush())
@@ -388,7 +399,7 @@ class Main(QMainWindow):
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         if on and fr and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))
     def closeEvent(self, e):
-        self.timer.stop(); self.panel and self.panel.close()
+        self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))
         if self.hires.isChecked(): self.send("SPSW002E0001;")
         self.restore()
@@ -414,7 +425,7 @@ class Main(QMainWindow):
                 continue
             self.last_live = time.monotonic()
             if kind == "status": self.last_trace = self.last_trace or self.last_live
-            if self.panel and self.panel.isVisible() and (can := b[192 if kind == "status" else 3104:][:4] == b"RC01") != self.said: self.said = can; self.panel.able(can)
+            if (can := b[192 if kind == "status" else 3104:][:4] == b"RC01") != self.said: self.said = can; self.panel and self.panel.able(can)
             new = Frame(b[4:155]) if kind == "status" else Frame(b[2916:3067], b[:850])
             if not new.sane: self.odd += 1; continue
             fr = self.v.frame = new
@@ -598,7 +609,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--file"); p.add_argument("--bytes", type=float, default=843750, help="speed of --file, bytes/s"); p.add_argument("--link", choices=("fast", "slow"), default="slow"); p.add_argument("--sim", action="store_true"); p.add_argument("--iq", action="store_true"); p.add_argument("--cat"); p.add_argument("--view-only", action="store_true"); p.add_argument("--record")
     p.add_argument("--counts-per-db", type=float, default=COUNTS_PER_DB)
-    p.add_argument("--reader", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader.py"), help=argparse.SUPPRESS); p.add_argument("--lib", default="", help="path of libft4222.so")
+    p.add_argument("--share-cat", nargs="?", const="~/.cache/ft710-cat", metavar="PATH", help="CAT port for other programs, with new commands for the screen and the keys (see catport.py); without PATH, ~/.cache/ft710-cat"); p.add_argument("--reader", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader.py"), help=argparse.SUPPRESS); p.add_argument("--lib", default="", help="path of libft4222.so")
     a = p.parse_args(); a.settings = True; sys.setswitchinterval(.001); COUNTS_PER_DB = a.counts_per_db; signal.signal(signal.SIGINT, signal.SIG_DFL); app = QApplication(sys.argv[:1]); app.setDesktopFileName("ft710-viewer"); m = Main(a); m.resize(1600, 900); g = m.keep.value("window"); g and m.restoreGeometry(g); m.show(); sys.exit(app.exec())
 
 
