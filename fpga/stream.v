@@ -58,7 +58,7 @@ module stream #(parameter [31:0] F = 32'h20222322) (     // F: what Yaesu's last
     assign pin = ck & ~low;
     // ---- read side, dsp_clk
     reg en0 = 0, tu0 = 0, turbo = 0; reg [2:0] ws = 0; reg [1:0] gs = 0; reg [11:0] lr = 0; reg ne = 0, lost = 0, brk = 0;     // brk: samples were lost and the queue ran out: say so before the next data
-    reg eqt = 0, c1 = 0, eqf = 0, eqw = 0, ours = 0; reg [1:0] ph = 0; reg [5:0] b = 0; reg [8:0] w = 0; reg [4:0] n = 0; reg tx = 0, half = 0, gap = 0, lw = 0; reg [7:0] fc = 0; reg run = 0, dat = 0, mrk = 0, hdr = 0, so = 0;     // word being sent: data from the RAM, or header or empty mark, or zeros
+    reg eqt = 0, c1 = 0, eqf = 0, eqw = 0, ours = 0; reg [1:0] ph = 0; reg [5:0] b = 0; reg [8:0] w = 0; reg [4:0] n = 0; reg tx = 0, half = 0, gap = 0, lw = 0; reg [7:0] fc = 0; reg run = 0, owe = 0, dat = 0, mrk = 0, hdr = 0, so = 0;     // word being sent: data from the RAM, or header or empty mark, or zeros
     wire tick = turbo ? ph == 2 : ph == 3, bend = tick & b == 35, trace = fr[2:0] == 0 & (fr[3] == 0 | ~turbo);
     wire fend = tick & tx & lw & b == (half ? 6'd31 : 6'd27), gend = bend & gap & w == (turbo ? 9'd11 : 9'd47), more = n != (turbo ? 5'd28 : 5'd9);
     wire go = ne & ~brk;
@@ -70,7 +70,7 @@ module stream #(parameter [31:0] F = 32'h20222322) (     // F: what Yaesu's last
         en0 <= en; fast <= en0; tu0 <= tu; if (~fast) turbo <= tu0;                    // the speed is taken when the stream starts
         ws <= {ws[1:0], wt}; gs <= {gs[0], gate}; if (in ^ pop) lr <= pop ? lr - 12'd1 : lr + 12'd1; ne <= lr > 1 | lr == 1 & ~pop;
         full <= &lr[10:5]; zero <= lr == 0;
-        if (dat & tx & b == 35 & ph == 1) ra <= ra + 1;                                 // the next word is out of the RAM when its first bit is taken
+        if (pop) owe <= 1; else if (owe & (~fast | tx & b == 35 & ph == 1)) begin ra <= ra + 1; owe <= 0; end      // the next word is out of the RAM when its first bit is taken; a stop in the middle of a word counts it too
         eqt <= c[19:3] == 17'd27261; c1 <= c[19]; eqf <= c[19] & ~c1; eqw <= ~c[19] & c1;      // the wrap is seen 2 clocks late; Yaesu's select falls 60 after it
         if (~fast) fr <= 0; else if (eqf) fr <= fr + 4'd1;
         if (~fast | eqw & trace) ours <= 0; else if (take) ours <= 1;
