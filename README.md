@@ -206,6 +206,8 @@ Where the experiments stand. The open ones may or may not get done here; take an
 - **[Project X-Ray](https://github.com/f4pga/prjxray)**, **[Yosys](https://github.com/YosysHQ/yosys)**, **[Verilator](https://github.com/verilator/verilator)** and **[Unicorn](https://www.unicorn-engine.org/)** made it possible without vendor tools.
 - **[wfview](https://wfview.org)** showed how to read the FT4222 of these radios.
 
+Made with the help of AI (Claude): much of the code, the analysis and these documents. What is marked "on the radio" was measured on a real FT-710.
+
 ## License and disclaimer
 
 [MIT](LICENSE). An independent project, not affiliated with or endorsed by Yaesu. Yaesu and FT-710 are trademarks of their owner. You are responsible for your radio and for
