@@ -1,0 +1,87 @@
+"""The byte stream the FT-710 sends to the PC, cut into its units, whatever the mode (display/relay.c). Shared by the viewer, radio/ and display/timed.py.
+"fpga": 1,700 bytes of the SDR streamer (fpga/stream.v); "status": 1,184 bytes of the DISPLAY; "block": the firmware's own 4,096 bytes (normal mode)."""
+TAIL = b"\xff\x01\xee\x01" * 4; MARK = b"\xa5\xc3"
+
+def header(b, p, trace):
+    """Is there a header word at p? of a frame with a trace before it (bit 21) or of a whole one."""
+    return b[p + 2:p + 4] == MARK and b[p] > 0xEF and b[p + 1] >> 1 & 7 == (7 if trace else 6)
+
+def shifted(raw, s):
+    """The stream seen s bits later."""
+    if not s: return raw
+    import numpy as np
+    a = np.frombuffer(raw, np.uint8); return (a[:-1] << s | a[1:] >> 8 - s).astype(np.uint8).tobytes()
+
+def score(b): return b.count(TAIL) * 3 + sum(header(b, i - 2, t) for m in [MARK] for t in (False, True) for i in find_all(b, m))
+
+def find_all(b, m):
+    i = b.find(m, 2)
+    while i >= 0: yield i; i = b.find(m, i + 1)
+
+def start(b, p): return header(b, p, False) or header(b, p + 850, True) or b[p + 1168:p + 1184] == TAIL
+
+def repair(f):
+    """A frame longer than 1,700 bytes: the radio's transmitter ran dry and FF bytes got into it. Take out, one by one, the FF that leaves the most sensible words."""
+    import numpy as np
+    def sense(k):
+        w = words(f[:k] + f[k + 1:])[0]; e = (w >> np.uint64(32)).astype(int); m = (w & np.uint64(0xFFFFE)) == 0xA5C3E; d = e[e < 15]; return 5 * int((m & (e == 15)).sum()) - 20 * int((~m & (e == 15)).sum()) - int(np.abs(np.diff(d)).sum())
+    while len(f) > 1700:
+        c = [k for k in range(4 if header(f, 0, False) else 854, len(f)) if f[k] == 0xFF and f[k - 1] != 0xFF]; k = max(c, key=sense) if c else len(f) - 1; f = f[:k] + f[k + 1:]
+    return f
+
+class Units:
+    """At 7.5 MHz the link sometimes slips a bit (seen in the radio on 2026-12-30) and stays so until the reader restarts: the bit offset is found and followed here."""
+    def __init__(self): self.raw = b""; self.s = 0; self.fill = self.junk = self.slips = self.run = self.mended = self.at = self.next = 0         # filler and unrecognised bytes, bit slips seen; unrecognised bytes in a row
+    def feed(self, data):
+        """[(kind, bytes)] of the whole units available."""
+        raw = self.raw + data; b = shifted(raw, self.s); p = 0; out = []; n = len(b); nxt = [0] * 4            # nxt: where the next mark of each kind puts the start of a unit
+        while n - p >= 4096:
+            k = 0
+            if header(b, p, False) or header(b, p + 850, True):
+                k = 1700                                                # it ends in zeros: with j bytes too many, j of them come after it
+                k += next((j for j in (1, 2, 3) if b[p + 1700:p + 1700 + j] == bytes(j) and not start(b, p + 1700) and (b[p + 1700 + j] == 0xFF or start(b, p + 1700 + j))), 0)
+                self.mended += k > 1700; out.append(("fpga", b[p:p + 1700] if k == 1700 else repair(b[p:p + k])))
+            elif b[p + 1168:p + 1184] == TAIL and b[p + 160:p + 164] == b"IQ30": out.append(("status", b[p:p + 1184])); k = 1184
+            elif b[p + 4080:p + 4096] == TAIL and b[p + 850:p + 1690] == bytes(840) and b.find(b"IQ30", p, p + 4096) in (-1, p + 3072): out.append(("block", b[p:p + 4096])); k = 4096      # otherwise: a status block after something unrecognised
+            elif b[p] == 0xFF: k = 1; self.fill += 1
+            else:
+                if (n - p >= 12000 or self.run > 12000) and self.at + p >= self.next:      # enough to tell whether it is a slip; it is slow, so once every 64,000 bytes at most
+                    self.next = self.at + p + 64000; q = raw[p:p + 16000]; v = [score(shifted(q, r)) for r in range(8)]; best = v.index(max(v))
+                    if best != self.s and v[best] >= 2 and v[best] > 2 * v[self.s]:
+                        self.s = best; self.slips += 1; self.run = 0; raw = raw[p:]; self.at += p; b = shifted(raw, best); p = 0; n = len(b); nxt = [0] * 4; continue
+                elif not self.run and n - p < 12000 and score(b[p:]) == 0: break          # wait for more before giving anything up
+                for j, (m, d) in enumerate(((MARK, 2), (MARK, 852), (TAIL, 1168), (TAIL, 4080))):      # lost: go to the next place where a unit could start
+                    if nxt[j] <= p: i = b.find(m, p + 1 + d); nxt[j] = i - d if i >= 0 else n
+                c = [i for i in nxt if i < n]; f = b.find(b"\xff", p + 1)
+                q = min(c + [f] if f >= 0 else c, default=n - 4095); k = max(1, min(q, n - 4095) - p); self.junk += k; self.run += k; p += k; continue
+            if k > 1: self.run = 0
+            p += k
+        self.raw = raw[p:]; self.at += p; return out
+
+def words(frame):
+    """36-bit words of the streamer in a frame, as a numpy array, header first; and the trace part (850 bytes) or None."""
+    import numpy as np
+    tr = not header(frame, 0, False); d = np.frombuffer(frame, np.uint8, offset=850 if tr else 0); n = 188 if tr else 377
+    n &= ~1; x = d[:n // 2 * 9].reshape(-1, 9).astype(np.uint64); w = np.empty(n, np.uint64)
+    hi = lambda c: x[:, c]
+    w[0::2] = hi(0) << np.uint64(28) | hi(1) << np.uint64(20) | hi(2) << np.uint64(12) | hi(3) << np.uint64(4) | hi(4) >> np.uint64(4)
+    w[1::2] = (hi(4) & np.uint64(15)) << np.uint64(32) | hi(5) << np.uint64(24) | hi(6) << np.uint64(16) | hi(7) << np.uint64(8) | hi(8)
+    if not tr: l = d[376 // 2 * 9:]; w = np.append(w, np.uint64(int(l[0]) << 28 | int(l[1]) << 20 | int(l[2]) << 12 | int(l[3]) << 4 | int(l[4]) >> 4))
+    return w, frame[:850] if tr else None
+
+class Samples:
+    """Turns "fpga" frames into complex samples. feed() -> list of (samples, new run): a new run starts after samples were lost."""
+    def __init__(self): self.fc = None; self.lost = 0; self.gap = True; self.wide = self.turbo = None; self.bad = 0
+    def feed(self, frame):
+        import numpy as np
+        w, trace = words(frame); h = int(w[0]); fc = h >> 24 & 255
+        if h >> 32 != 15 or not h >> 23 & 1: self.bad += 1; self.gap = True; return [], trace
+        if self.fc is not None and fc != self.fc + 1 & 255: self.lost += (fc - self.fc - 1) & 255; self.gap = True
+        self.fc = fc; self.turbo = h >> 20 & 1; self.wide = h & 1; e = (w >> np.uint64(32)).astype(np.int64); out = []; cut = np.flatnonzero((e == 15) & (w >> np.uint64(22) & np.uint64(3) == 0))    # samples lost there
+        for a, z in zip([1, *(cut + 1)], [*cut, len(w)]):
+            v = w[a:z][e[a:z] < 15]; s = 2. ** -e[a:z][e[a:z] < 15]; f = [(v >> np.uint64(k) & np.uint64(255)).astype(np.uint8) for k in (24, 16, 8, 0)]
+            if self.wide: hi = lambda x: x.view(np.int8).astype(np.float64) * 256; x = (hi(f[0]) + f[2] + .5 + 1j * (hi(f[1]) + f[3] + .5)) * s / 32768      # the FPGA cuts downwards: without the half step there is a false line in the centre
+            else: g = [(y.view(np.int8) + .5) * s / 128 for y in f]; x = np.empty(2 * len(v), np.complex128); x[0::2] = g[0] + 1j * g[1]; x[1::2] = g[2] + 1j * g[3]
+            if len(x): out.append((x.astype(np.complex64), self.gap)); self.gap = False
+            if z < len(w): self.gap = True
+        return out, trace
