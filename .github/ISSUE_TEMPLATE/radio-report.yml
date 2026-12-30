@@ -1,0 +1,14 @@
+name: Report from a radio
+description: Something you saw, good or bad, with a real FT-710
+body:
+  - type: textarea
+    id: versions
+    attributes: {label: "Output of radio/check.py", description: "Or the four versions from the radio's SOFT VERSION screen, and whether the firmware is modified", render: text}
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: "What you did and what happened"}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: "Computer and system"}

@@ -1,0 +1,23 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env: {QT_QPA_PLATFORM: offscreen}
+    steps:
+      - uses: actions/checkout@v4
+      - name: No firmware in the tree
+        run: |
+          ! git ls-files | grep -iE '\.(sfl|bin|bit|fasm|zip|elf|mot)$'
+          ! git grep -lI 'FT-710 .* FIRMWARE' -- ':!*.md' ':!.github'
+          test -z "$(git ls-files -z | xargs -0 du -k | awk '$1 > 5000')"
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get update && sudo apt-get install -y iverilog libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+      - run: pip install PySide6-Essentials numpy
+      - run: python viewer/test_stream.py
+      - run: python viewer/test_status.py
+      - run: python viewer/test_window.py
+      - run: python viewer/test_auto.py
+      - name: Test bench of the FPGA circuit
+        run: bash fpga/bench.sh

@@ -1,0 +1,11 @@
+# clone it, see docs/build.md
+/upstream/
+# built or downloaded; images, netlists and .SFL files contain Yaesu's firmware: never commit them
+/out/
+/tools/
+/oss-cad-suite/
+*.bin
+*.SFL
+*.sfl
+*.zip
+__pycache__/

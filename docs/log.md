@@ -1,0 +1,51 @@
+# Engineering log
+
+Every image that reached the radio, and what it taught. The simulations passed each time.
+
+| FPGA | Display | On the radio |
+|---|---|---|
+| v8 | 01-88 | Stock behaviour at power-up. The stream does not start |
+| v9 | 01-88 | First I/Q over USB. After 17 s the radio switches itself off |
+| v10 | 01-89 | Stable. 8 % of the frames lost, and the spectrum is mirrored |
+| v10 | 01-90 | No frame lost |
+| v11 | 01-90 | Clean I/Q. 60 s, 0 of 14,322 frames lost |
+| **v12** | **01-91** | 16 bits, 100 kHz continuous, bursts to 1 MHz |
+| v13 | 01-92 | not flashed yet: 200 kHz continuous, recovery from lost bytes |
+
+v7 had the fast link on from power-up. It was never flashed: if the display had not understood it, there would have been no way to reach the update menu.
+
+## v8: a dead clock
+
+The register took the value and nothing happened. The two flip-flops that carry the mode bit to the link's clock sat in a column that takes its clock from the tile next to it, and there
+`ENABLE_BUFFER` was missing. The decoder shows the connection as good, so the simulation had a clock the chip did not. The fix was one bit. That is when `audit.py` was born.
+
+## v9: the radio switched itself off
+
+I/Q came, the link at 4.6 Mbit/s held. After 10.7 s the S-meter froze and at 16.9 s the radio went off. It came back on without trouble.
+
+The relay built each block for the PC inside an interrupt. Meanwhile nobody read the serial port from the MAIN processor, whose queue holds half a millisecond. Once it overflows it stops for good, because Yaesu's code
+never clears the error, and after three messages without an answer the display restarts the radio. It was reproduced by running the real display firmware with the FPGA, the PC and MAIN simulated around it
+([`display/timed.py`](../display/timed.py)). Since then nothing is copied, and the relay clears that error.
+
+The same run showed Yaesu's trace cut at the sides: its FFT was starting every 4.17 ms and writing a trace takes 8.6.
+
+## v10: crossed interrupts and a mirror
+
+- **8 % of the frames lost, always one at a time.** The end of the DMA and the end of the SPI select come 0.2 us apart and may be served in the wrong order; then the SPI stayed off for one frame. Fixed in 01-90.
+- **Every signal had a twin on the other side.** Three memories took their address from the cascade, without the bit that enables it. I repeated its previous value 57 % of the time. v11 uses no cascades.
+
+## v12: 6.1 Mbit/s is too fast for the display
+
+At 4.6 everything works; at 6.1 it understands nothing. The clock is low for 54 ns and the display's manual asks for 60. v13 stretches it to 72.
+
+Display 01-91 also loses its place when a byte is lost, which is common as the mode goes on or off, and does not find it again. The viewer notices and toggles the mode until it is right, in under 2 s. 01-92 fixes it at the source.
+
+## Lessons for the next person
+
+- Verilator 5.055 simulates this circuit wrongly. 5.006 gets it right; the sign is that the UART answers `r010437`.
+- A simulation shorter than 67 ms shows nothing: the streamer waits for the next trace frame.
+- 883 of the 5,408 configuration frames of the original bitstream carry no ECC. Leave them so.
+- `synth -lut 6` in Yosys seems to save LUTs because it leaves multiplexers uncounted.
+- Flip-flops duplicated on purpose need `keep`, or they are merged back.
+- Plain Blackman windows have false lines of their own at -58 dB. The viewer uses Blackman-Harris.
+- To compare I/Q with Yaesu's trace, correlate them, and then with the spectrum reversed: 0.78 to 0.91 against 0.17 or less. A mirrored spectrum looks fine to the eye.
