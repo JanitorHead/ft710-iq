@@ -8,7 +8,6 @@
     viewer.py --view-only             never opens the CAT port: nothing you do changes the radio
     viewer.py --cat /dev/serial/...   another CAT port (default: the first CP2105, "if00")
     viewer.py --lib libft4222.so      FTDI's library (default: the one inside the "ft4222" package from PyPI)
-    viewer.py --link fast             the FPGA sends at 6.1 Mbit/s instead of 4.6: DISPLAY 01-91 with FPGA v12 cannot read it
 
 The stock radio sends blocks of 4,096 bytes: 0..849 scope trace (850 points, inverted: 0 = maximum; 425 is the centre and the span covers 791),
 2916..3066 status, trailer FF 01 EE 01. With the modified firmware and "High resolution" it sends FPGA frames of I/Q and short status blocks instead (stream.py).
@@ -375,7 +374,12 @@ class Main(QMainWindow):
     def want(self, span):
         """Value of register 0x2E with the best quality that fits each span."""
         if not self.hires.isChecked(): return 1
-        return (0x7001 if span <= 100000 else 0x3001) if self.a.link == "fast" else 0x6001 if span <= 50000 else 0x2001
+        if self.said: return 0x7801 if span <= 100000 else 0x3801              # display 01-93 comes with FPGA v13: the fast link
+        return 0x6001 if span <= 50000 else 0x2001
+    def go(self, code, wait=lambda f: QTimer.singleShot(100, f)):
+        """Writes the register. The fast link of v13 is left in two steps: first the stream, then the shape of its clock."""
+        if code != 1 or not self.said: self.send("SPSW002E%04X;" % code); return
+        self.send("SPSW002E0801;"); wait(lambda: self.code == 1 and self.send("SPSW002E0001;"))
     def set_fast(self, on):
         self.last_iq = time.monotonic()                         # time allowed for the first frame with I/Q
         if self.v.frame: self.v.set_view()
@@ -384,7 +388,7 @@ class Main(QMainWindow):
     def log(self, text):
         """What happens on the link, in ~/.cache/ft710-viewer.log."""
         if self.keep: p = os.path.expanduser("~/.cache"); os.makedirs(p, exist_ok=True); open(p + "/ft710-viewer.log", "a").write(time.strftime("%F %T ") + text + "\n")
-    def set_code(self, code): self.log("register %04X, span %s" % (code, self.v.frame and self.v.frame.span)); self.code = code; self.coded = time.monotonic(); self.again = 0; self.sp.hold = max(self.sp.hold, time.monotonic() + .15); self.send("SPSW002E%04X;" % code)
+    def set_code(self, code): self.log("register %04X, span %s" % (code, self.v.frame and self.v.frame.span)); self.code = code; self.coded = time.monotonic(); self.again = 0; self.sp.hold = max(self.sp.hold, time.monotonic() + .15); self.go(code)
     def check_fast(self, fr, got):
         now = time.monotonic(); on = self.hires.isChecked()
         if got:
@@ -393,7 +397,7 @@ class Main(QMainWindow):
         elif self.cat and self.v.frame and not self.v.frame.tx and now - self.last_live < .3 and (on or self.last_trace):      # the radio is alive, but not sending what was asked for
             # DISPLAY 01-91 does not realign after losing something, and that is common when the mode goes on or off: split frames, or a stopped scope. Go to the other mode and back until it gets it right
             if now - max(self.last_iq if on else self.last_trace, self.coded) > (.45 if self.again < 15 else 5):
-                self.coded = now + .15; self.again += 1; self.fixes += 1; self.log("no %s: realigning (%d)" % ("I/Q" if on else "trace", self.again)); self.sp.hold = max(self.sp.hold, now + .2); self.send("SPSW002E%04X;" % (1 if on else 0x2001)); QTimer.singleShot(150, lambda: self.hires.isChecked() == on and self.send("SPSW002E%04X;" % self.code))
+                self.coded = now + .15; self.again += 1; self.fixes += 1; self.log("no %s: realigning (%d)" % ("I/Q" if on else "trace", self.again)); self.sp.hold = max(self.sp.hold, now + .2); self.send("SPSW002E%04X;" % ((0x0801 if self.said else 1) if on else 0x3801 if self.said else 0x2001)); QTimer.singleShot(150, lambda: self.hires.isChecked() == on and self.go(self.code))
             if on and now - self.last_iq > 5: self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         elif on and now - self.last_iq > 5:
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
@@ -401,20 +405,21 @@ class Main(QMainWindow):
     def closeEvent(self, e):
         self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))
-        if self.hires.isChecked(): self.send("SPSW002E0001;")
+        if self.hires.isChecked(): self.code = 1; self.go(1, self.soon)
         self.restore()
         if self.hires.isChecked() and self.cat: self.hide(); self.normal()
         if self.child: self.child.terminate()
         e.accept()
+    def soon(self, f): time.sleep(.1); f()
     def normal(self):
         """On closing: leave the radio in its normal mode with its scope running (DISPLAY 01-91: check_fast)."""
         for k in range(16):
-            self.send("SPSW002E0001;"); end = time.monotonic() + .3; self.q.clear()
+            self.go(1, self.soon); end = time.monotonic() + .3; self.q.clear()
             while time.monotonic() < end:
                 time.sleep(.02)
                 if sum(kind == "block" for kind, _ in list(self.q)) > 2: self.log("the radio's scope is running (%d)" % k); return
-            self.send("SPSW002E2001;"); time.sleep(.15)
-        self.send("SPSW002E0001;"); self.log("the radio's scope does not start")
+            self.send("SPSW002E%04X;" % (0x3801 if self.said else 0x2001)); time.sleep(.15)
+        self.go(1, self.soon); self.log("the radio's scope does not start")
     def tick(self):
         rows = []; fr = None; got = False
         while self.q:
@@ -607,7 +612,7 @@ class Sim:
 def main():
     global COUNTS_PER_DB
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--file"); p.add_argument("--bytes", type=float, default=843750, help="speed of --file, bytes/s"); p.add_argument("--link", choices=("fast", "slow"), default="slow"); p.add_argument("--sim", action="store_true"); p.add_argument("--iq", action="store_true"); p.add_argument("--cat"); p.add_argument("--view-only", action="store_true"); p.add_argument("--record")
+    p.add_argument("--file"); p.add_argument("--bytes", type=float, default=843750, help="speed of --file, bytes/s"); p.add_argument("--sim", action="store_true"); p.add_argument("--iq", action="store_true"); p.add_argument("--cat"); p.add_argument("--view-only", action="store_true"); p.add_argument("--record")
     p.add_argument("--counts-per-db", type=float, default=COUNTS_PER_DB)
     p.add_argument("--share-cat", nargs="?", const="~/.cache/ft710-cat", metavar="PATH", help="CAT port for other programs, with new commands for the screen and the keys (see catport.py); without PATH, ~/.cache/ft710-cat"); p.add_argument("--reader", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader.py"), help=argparse.SUPPRESS); p.add_argument("--lib", default="", help="path of libft4222.so")
     a = p.parse_args(); a.settings = True; sys.setswitchinterval(.001); COUNTS_PER_DB = a.counts_per_db; signal.signal(signal.SIGINT, signal.SIG_DFL); app = QApplication(sys.argv[:1]); app.setDesktopFileName("ft710-viewer"); m = Main(a); m.resize(1600, 900); g = m.keep.value("window"); g and m.restoreGeometry(g); m.show(); sys.exit(app.exec())

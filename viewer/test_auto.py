@@ -6,7 +6,7 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 app = V.QApplication([]); sys.setswitchinterval(.001); out = sys.argv[1] if len(sys.argv) > 1 else None; sys.argv = ["viewer"]; shots = 0
 def window(iq, size=(1600, 900)):
-    w = V.Main(type("A", (), dict(file=None, sim=True, iq=iq, cat=None, view_only=False, record=None, bytes=1e6, link="slow", reader="", lib=""))()); w.resize(*size); w.show(); wait(w, lambda: w.v.frame and not w.first); QTest.qWait(600); return w
+    w = V.Main(type("A", (), dict(file=None, sim=True, iq=iq, cat=None, view_only=False, record=None, bytes=1e6, reader="", lib=""))()); w.resize(*size); w.show(); wait(w, lambda: w.v.frame and not w.first); QTest.qWait(600); return w
 def wait(w, f, t=6):
     e = time.monotonic() + t
     while not f(): assert time.monotonic() < e, ("timeout", w.stat.text(), w.goal, w.sim and w.sim.got[-6:]); QTest.qWait(20)

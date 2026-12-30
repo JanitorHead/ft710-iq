@@ -1,11 +1,11 @@
 """Test of the I/Q at each width, on the radio. With --write it WRITES register 0x2E of the FPGA and the span (SS05), and ALWAYS gives both back on leaving.
 Without --write it only looks. It never transmits; it refuses to start if the radio is transmitting or is not in normal mode.
 It stops early if the S-meter stays still for 1.5 s, CAT fails twice in a row or frames stop coming: that is how the one power-off we had began (docs/log.md).
-    test_widths.py [--write] [--plan "50:7801:5 100:7801:5 200:3801:5"] [--save PREFIX] [--video FILE.mkv] [--lib libft4222.so] [--display 0192]     plan: kHz, value of register 0x2E, seconds"""
+    test_widths.py [--write] [--plan "50:7801:5 100:7801:5 200:3801:5"] [--save PREFIX] [--video FILE.mkv] [--lib libft4222.so] [--display 0193]     plan: kHz, value of register 0x2E, seconds"""
 import atexit, argparse, collections, glob, os, select, signal, struct, subprocess, sys, termios, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../viewer")); import stream, numpy as np
 KHZ = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]; RATE = {1: 125e6 / 76800, 2: 125e6 / 38400, 5: 125e6 / 19200, 10: 125e6 / 9600, 20: 125e6 / 4800, 50: 125e6 / 1600, 100: 125e6 / 800, 200: 125e6 / 400, 500: 125e6 / 150, 1000: 125e6 / 100}
-p = argparse.ArgumentParser(); p.add_argument("--write", action="store_true"); p.add_argument("--plan", default="50:7801:5 100:7801:5 200:3801:5 1000:3801:5"); p.add_argument("--save"); p.add_argument("--video"); p.add_argument("--lib", default=""); p.add_argument("--display", default="0192"); a = p.parse_args()
+p = argparse.ArgumentParser(); p.add_argument("--write", action="store_true"); p.add_argument("--plan", default="50:7801:5 100:7801:5 200:3801:5 1000:3801:5"); p.add_argument("--save"); p.add_argument("--video"); p.add_argument("--lib", default=""); p.add_argument("--display", default="0193"); a = p.parse_args()
 plan = [(int(k), int(c, 16), float(s)) for k, c, s in (x.split(":") for x in a.plan.split())]; assert all(k in KHZ and c & ~0x7C00 == 1 and s <= 120 for k, c, s in plan), "plan"
 def bail(*_): raise SystemExit("signal")
 for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT): signal.signal(s, bail)
@@ -78,5 +78,5 @@ try:
         f = open("%s_%d_%04X.bin" % (a.save, khz, code), "wb") if a.save else None; _, why = R.run(sec, khz, f, True)
         if why: break
 finally:
-    if a.write: print("register given back:", put("SPSW002E0001;", "SPSR002E;", "SPSR0001;"), "| span given back:", put(s0["SS05;"], "SS05;", s0["SS05;"]))
+    if a.write: put("SPSW002E0801;", "SPSR002E;", "SPSR0801;"); print("register given back:", put("SPSW002E0001;", "SPSR002E;", "SPSR0001;"), "| span given back:", put(s0["SS05;"], "SS05;", s0["SS05;"]))
 print("back to normal"); R.run(6); s1 = {k: ask(k) for k in s0}; print("state as before" if s1 == s0 else "changed: %s" % {k: (s0[k], s1[k]) for k in s0 if s0[k] != s1[k]})
