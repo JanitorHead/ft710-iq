@@ -1,0 +1,21 @@
+diff --git a/hdl/sdr/sim/build_full.sh b/hdl/sdr/sim/build_full.sh
+index b2af6be..94b19b8 100755
+--- a/hdl/sdr/sim/build_full.sh
++++ b/hdl/sdr/sim/build_full.sh
+@@ -21,7 +21,7 @@ cd "$BUILD/vl"
+ # DSP48E1 (and RAMB18E1's port list for BRAM=yosys) from Yosys, without the $fatal mode checks (they fire on constant-tied mode pins).
+ # Yosys' model declares IS_{INMODE,OPMODE,ALUMODE,CARRYIN}_INVERTED but ignores them, so the netlist's pin inverters (#91)
+ # had no effect and every DSP computed Z - (A:B + C + 1) instead of A*B (#172); apply them where the mode pins enter.
+-python3 -I - /usr/share/yosys/xilinx/cells_sim.v <<'EOF'
++python3 -I - "${YOSYS_CELLS:-/usr/share/yosys/xilinx/cells_sim.v}" <<'EOF'
+ import re, sys
+ s = re.sub(r'\$fatal[^;]*;', ';', open(sys.argv[1]).read())
+ for a, b in (('INMODEr <= INMODE;', 'INMODEr <= INMODE ^ IS_INMODE_INVERTED;'),
+@@ -48,5 +48,5 @@ XC=""
+ [ -n "$PROBE_PORTS" ] && XC="$XC -DPROBE_PORTS"
+ timeout 3000 verilator --cc --exe --build -j "${JOBS:-16}" -O3 --x-assign fast --x-initial fast \
+   -Wno-fatal -Wno-lint -Wno-style $VDEFS --top-module "$TOP" --prefix Vft710_sdr \
+-  --output-split 30000 --output-split-cfuncs 3000 -CFLAGS "-O1 -fno-var-tracking $XC" -Mdir "$OBJ" \
+-  $EXTRA "$HERE/xc7_prims_vl.v" "$BRAMV" y_DSP48E1.v "$NET" "$HERE/${MAIN:-full_main.cpp}"
++  --output-split 30000 --output-split-cfuncs 3000 -CFLAGS "${CFL:--O1} -fno-var-tracking $XC" -Mdir "$OBJ" \
++  $EXTRA "$HERE/xc7_prims_vl.v" "$BRAMV" y_DSP48E1.v "$NET" "$(case ${MAIN:-full_main.cpp} in /*) echo "$MAIN";; *) echo "$HERE/${MAIN:-full_main.cpp}";; esac)"
