@@ -1,7 +1,7 @@
-<h1 align="center">ft710-iq</h1>
+<h1 align="center">ft710-lab</h1>
 
-<p align="center"><b>Raw I/Q from the Yaesu FT-710's own receiver, over the USB cable it already has.</b><br>
-No RF tap, no extra SDR, no soldering: a modified FPGA image, a small addition to the display firmware and a viewer for the PC.</p>
+<p align="center"><b>Experiments with the inside of the Yaesu FT-710: what this radio can do that its firmware does not offer.</b><br>
+Raw I/Q over the USB cable it already has, its screen and keys from the PC, and commands its CAT lacks. No RF tap, no extra SDR, no soldering.</p>
 
 <p align="center">
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fa9ff"></a>
@@ -14,6 +14,13 @@ No RF tap, no extra SDR, no soldering: a modified FPGA image, a small addition t
 ![Left: Yaesu's scope data, a blur. Right: the same signals from the I/Q stream, every harmonic of a voice apart](docs/img/hero.webp)
 
 *Real recordings at 7.3 MHz, at night. **Left:** the scope data Yaesu sends to the PC. **Right:** the I/Q from the modified FPGA. Same radio, same cable, same seconds, same colours.*
+
+| Experiment | What you get | Needs |
+|---|---|---|
+| [Raw I/Q from the receiver](#what-it-looks-like) | the samples behind the scope, without gaps up to a 200 kHz span | modified FPGA and display |
+| [Screen, keys and knobs from the PC](#everything-yaesus-cat-leaves-out) | what CAT cannot reach, with the mouse or with new commands | modified display |
+| [A viewer for the scope](#the-viewer-works-with-a-stock-radio) | the radio's spectrum on a big screen, click to tune | any FT-710 |
+| [The way it was done](docs/how-it-works.md) | the signal path, the FPGA rebuilt with open tools, a boot emulator, the update files | nothing |
 
 > [!IMPORTANT]
 > **These are experiments to find out how far this radio can go, not a firmware to install and follow.** They are published so that other people can take the pieces they want
@@ -123,7 +130,7 @@ One Python program: spectrum, waterfall, click to tune, wheel through the radio'
 With stock firmware it shows Yaesu's scope data. With the modified firmware, tick **High resolution**.
 
 ```sh
-git clone https://github.com/JanitorHead/ft710-iq && cd ft710-iq
+git clone https://github.com/JanitorHead/ft710-lab && cd ft710-lab
 python3 -m venv venv && venv/bin/pip install PySide6 numpy ft4222
 venv/bin/python viewer/viewer.py --sim --iq      # no radio needed: a synthetic band
 venv/bin/python viewer/viewer.py                 # the radio
@@ -183,9 +190,15 @@ Where the experiments stand. The open ones may or may not get done here; take an
 - [x] FPGA v12 and display 01-91: continuous I/Q to 100 kHz, on the radio, no FPGA frame lost in the tests
 - [x] FPGA v13 and display 01-93: 200 kHz continuous, recovery from lost bytes, the panel from the PC. Simulated, whole chip included
 - [ ] v13 and 01-93 on the radio. **The patches will be published here after that**, not before
-- [ ] Transmit test into a dummy load
-- [ ] A bridge to the usual SDR programs
-- [ ] The viewer on Windows and macOS
+- [ ] [A bridge to the usual SDR programs](https://github.com/JanitorHead/ft710-lab/issues/3): listen, decode and record the whole 200 kHz. Next here
+- [ ] [Transmit test](https://github.com/JanitorHead/ft710-lab/issues/2) into a dummy load
+- [ ] [The viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4)
+
+**Ideas to take further.** Each one says what is known, what it would give and what is in the way:
+
+- [The radio's screen over USB](https://github.com/JanitorHead/ft710-lab/issues/5), without a capture card
+- [500 kHz and 1 MHz without gaps](https://github.com/JanitorHead/ft710-lab/issues/6): send the spectrum, not the samples. The cable itself is nearly full
+- [A finer spectrum on the radio's own screen](https://github.com/JanitorHead/ft710-lab/issues/7): little to gain on 800 pixels
 
 ## Documentation
 
