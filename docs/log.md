@@ -10,7 +10,7 @@ Every image that reached the radio, and what it taught. The simulations passed e
 | v10 | 01-90 | No frame lost |
 | v11 | 01-90 | Clean I/Q. 60 s, 0 of 14,322 frames lost |
 | **v12** | **01-91** | 16 bits, 100 kHz continuous, bursts to 1 MHz |
-| v13 | 01-92 | not flashed yet: 200 kHz continuous, recovery from lost bytes |
+| v13 | 01-93 | not flashed yet: 200 kHz continuous, recovery from lost bytes, the queue fixed, the panel from the PC |
 
 v7 had the fast link on from power-up. It was never flashed: if the display had not understood it, there would have been no way to reach the update menu.
 
@@ -38,11 +38,21 @@ The same run showed Yaesu's trace cut at the sides: its FFT was starting every 4
 
 At 4.6 everything works; at 6.1 it understands nothing. The clock is low for 54 ns and the display's manual asks for 60. v13 stretches it to 72.
 
-Display 01-91 also loses its place when a byte is lost, which is common as the mode goes on or off, and does not find it again. The viewer notices and toggles the mode until it is right, in under 2 s. 01-92 fixes it at the source.
+Display 01-91 also loses its place when a byte is lost, which is common as the mode goes on or off, and does not find it again. The viewer notices and toggles the mode until it is right, in under 2 s. 01-93 fixes it at the source.
+
+## v12: every stop moves the queue by one word
+
+Found while making the pictures for this page: at 200 kHz and wider there were thin horizontal lines around strong stations. The phase of a carrier jumped 112 samples after each marked gap, not at it.
+
+The words wait for the link in a RAM. Turning the stream off in the middle of a word counted it as taken, but the read address did not move. One word per stop, 56 since power-up that day. From then on the gaps are
+announced 56 words early, and the full queue overwrites its own end. **Spans to 100 kHz are not affected**: there are no gaps, the samples only come a little later. In v12 a power cycle clears it.
+
+The bench had never stopped the stream. Now it does (`OFFS=20 PER=150 bash fpga/bench.sh`): every run of samples was wrong before the fix, none is after it. Fixed in v13 before it was ever flashed.
 
 ## Lessons for the next person
 
 - Verilator 5.055 simulates this circuit wrongly. 5.006 gets it right; the sign is that the UART answers `r010437`.
+- Test turning it off and on again, many times, not only turning it on.
 - A simulation shorter than 67 ms shows nothing: the streamer waits for the next trace frame.
 - 883 of the 5,408 configuration frames of the original bitstream carry no ECC. Leave them so.
 - `synth -lut 6` in Yosys seems to save LUTs because it leaves multiplexers uncounted.

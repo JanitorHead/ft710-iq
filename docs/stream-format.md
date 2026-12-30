@@ -70,7 +70,7 @@ Two things seen on the radio at 7.5 MHz that a decoder must survive: the whole s
 |---|---|
 | 31..24 | frame counter |
 | 23 | header: the first word of a frame |
-| 22 | `cont`: 1 if no sample was lost before it. **0 = a gap here: start a new FFT** |
+| 22 | `cont`: 1 if no sample was lost before it. **0 = a gap here: start a new FFT**. In v12 it comes one word early for each time the stream was turned off since power-up ([log](log.md#v12-every-stop-moves-the-queue-by-one-word)) |
 | 21 | this frame starts with a trace |
 | 20 | fast link |
 | 19..1 | fixed pattern `0xA5C3`, then `111` |
@@ -115,3 +115,22 @@ After a span change, new samples arrive before the status that says so. The view
 
 At byte 164 of the status block there are seven counters of the relay, 32 bits, little-endian: PC too slow, serial overruns cleared, interrupts crossed, nothing ready, unknown frames, frames received, SPI errors cleared.
 Display 01-91 has only the first six.
+
+## Orders to the panel
+
+For [`display/remote.c`](../display/remote.c), display 01-93. Simulated with Yaesu's real firmware, not on a radio yet. [`viewer/remote.py`](../viewer/remote.py) builds the messages.
+
+Use `FT4222_SPIMaster_SingleReadWrite` instead of `SingleRead` and fill the bytes you write with the same 16-byte message, over and over. Four 32-bit words, little-endian:
+
+| Word | Contents |
+|---|---|
+| 0 | the letters `R710` |
+| 1 | bits 0..15 x (0 to 799), bits 16..30 y (0 to 479), bit 31 finger on the screen |
+| 2 | bits 0..15 key code or 0, bits 16..23 knob (1 dial, 2 FUNC, 3 STEP) or 0, bits 24..31 steps, with sign |
+| 3 | bits 0..7 number, bits 8..31 checksum of words 1 and 2 and the number |
+
+- **It says how things are, not what happened.** A key is down while the messages say so. Keep each state for 80 ms or more, and a second for a long press.
+- A knob turns once for each **new** number. After a silence, the first number is only noted.
+- Key codes go from `0x303` to `0x312`; the names are in `remote.py`. The others are ignored.
+
+**Is it there?** `RC01` at byte 192 of the status block, or 3,104 of Yaesu's. The next four bytes count the messages accepted.

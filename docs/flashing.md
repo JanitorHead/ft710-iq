@@ -3,7 +3,7 @@
 > [!WARNING]
 > You can end up with a radio that neither receives nor transmits. Nobody here can fix it for you. This has been done on **one** radio.
 
-The patches for v13 and display 01-92 are not published yet, because they have not run on a radio. This page is here so that you can judge the risk first.
+The patches for v13 and display 01-93 are not published yet, because they have not run on a radio. This page is here so that you can judge the risk first.
 
 ## What can go wrong
 

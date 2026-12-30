@@ -24,9 +24,9 @@ Only needed to change the FPGA or the display code. The viewer needs none of it.
 | Relay after somebody else's display image | `tools/venv/bin/python display/build.py --image THEIRS.bin` |
 | Update files, checked with the rules of the radio's updater | `bash make_sfl.sh out/v13/iq.bin` |
 | Patch without a byte of Yaesu's, and back | `python3 patch.py` |
-| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py` |
+| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py` |
 
-v13 with seed 1 must give SHA-256 `aa3996bb5936fa1538951418009b95d49ed37778a2107e2cfd7d753fd81600bc`; display 01-92, `51a51439e8e6c4471a7471dbf47a2c987388604b6a6174d9c7aeab87efb09723`.
+v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-93, `001cf9c6eaac795257ed5f1641c9f0b56b2f7df547f06405f7967c1939968273`.
 
 ## On a radio
 
@@ -42,7 +42,7 @@ v13 with seed 1 must give SHA-256 `aa3996bb5936fa1538951418009b95d49ed37778a2107
 |---|---|
 | `viewer/` | viewer, USB reader, decoder, and their tests |
 | `fpga/` | the circuit, its bench, the tools that graft it, the simulators of the whole chip |
-| `display/` | the relay, its build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
+| `display/` | the relay, the remote panel, their build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
 | `radio/` | tools for a real radio |
 | `patches/` | a change our simulations need in Reid-n0rc's repository |
 

@@ -68,7 +68,7 @@ The original design fills 82 % of the LUTs and all but one of the DSPs, and ther
 4. [`bitpatch.py`](../fpga/bitpatch.py) sets the bits and rebuilds every checksum: the ECC of each frame, both configuration CRCs and the ones in Yaesu's header.
 5. The result is decoded again and compared with the original cell by cell.
 
-v13 has 325 LUTs, 230 flip-flops and 4 RAMB18. The worst path is 7.03 ns of the 8 available. **No original flip-flop or memory changes.** 12 LUTs get one or two more inputs, and the wire to the clock pin of the scope link now passes through a new LUT.
+v13 has about 330 LUTs, 230 flip-flops and 4 RAMB18. The worst path is 7.68 ns of the 8 available. **No original flip-flop or memory changes.** 12 LUTs get one or two more inputs, and the wire to the clock pin of the scope link now passes through a new LUT.
 
 ### What a netlist simulation does not see
 
@@ -97,10 +97,25 @@ While the FPGA sends its normal frames, the hooks only call what they replaced.
 
 **Why after the end of the image:** the boot code copies flash to RAM up to `0x2043FFFF` whatever the length of the image, and the original ends at `0x2042BC0F` [code].
 
+## The panel from the PC: `display/remote.c`
+
+About 1 KB more, on its own: it does not need the modified FPGA.
+
+**The wire was already there.** An SPI bridge writes one byte for each byte it reads, and the bridge's output reaches the display CPU. Yaesu only listens to it in a factory test. The receiver holds 32 bytes and then stops,
+so every 10 ms the relay's task finds 32 bytes that arrived together, takes them and lets it start again. The PC repeats one 16-byte message all the time, so one whole copy is always in there. No interrupt and no DMA were added.
+
+**Then it calls Yaesu's own functions:** those of the USB mouse (`mouse_set_down`, `mouse_set_up`), of the front keys (`mainlink_send_key`) and of the knobs (`mainlink_renc_event`). The radio cannot tell the difference, so every menu works.
+
+**What the radio refuses, whatever the PC sends:** TUNE, MOX, PTT and power, and FUNC on the menu line FIRMWARE UPDATE. A message must arrive twice in a row, with a checksum. If the PC goes silent for 0.2 s,
+whatever it held is let go. One way to transmit remains: the screen can play a voice or CW memory, as a finger can.
+
+The message is in [Stream format](stream-format.md#orders-to-the-panel).
+
 ### Merging with other firmware
 
 - **MAIN and IFDSP are not touched**, so changes there do not conflict.
 - **Other display firmware uses the same free space.** `display/build.py --image YOURS.bin` puts the relay after the end of your image and stops with an error if one of the four hooks is already changed.
+  To take only the panel, call `remote()` every 10 ms from any task and leave the rest out.
   If your code keeps variables after its own end, choose another address with `--at`. What has been tested is that it builds and refuses correctly, not a radio with two modifications.
 - **RAM in use:** `0x605E1000` to `0x605F3FFF`, right after the SD card's cluster map. In the boot emulator nothing else touches it.
 - **The FPGA image stands alone.** With stock display firmware it behaves like the original, because the stream is off until register `0x2E` turns it on.

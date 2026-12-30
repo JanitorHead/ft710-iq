@@ -1,7 +1,7 @@
 <h1 align="center">ft710-iq</h1>
 
 <p align="center"><b>Raw I/Q from the Yaesu FT-710's own receiver, over the USB cable it already has.</b><br>
-No RF tap, no extra SDR, no soldering: a modified FPGA image, a small patch to the display firmware and a viewer for the PC.</p>
+No RF tap, no extra SDR, no soldering: a modified FPGA image, a small addition to the display firmware and a viewer for the PC.</p>
 
 <p align="center">
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3fa9ff"></a>
@@ -11,9 +11,14 @@ No RF tap, no extra SDR, no soldering: a modified FPGA image, a small patch to t
 <img alt="Built without Vivado" src="https://img.shields.io/badge/built%20without-Vivado-8b9ab2">
 </p>
 
-![Top: the scope on the radio's own screen. Bottom: the same signals at the same moment on the PC, computed from the I/Q stream](docs/img/hero.webp)
+![Left: Yaesu's scope data, a blur. Right: the same signals from the I/Q stream, every harmonic of a voice apart](docs/img/hero.webp)
 
-*A real recording at 7.3 MHz, at night, 50 kHz span. **Top:** the radio's own screen. **Bottom:** the same moment on the PC. The wavy lines are harmonics of the music on that station.*
+*Real recordings at 7.3 MHz, at night. **Left:** the scope data Yaesu sends to the PC. **Right:** the I/Q from the modified FPGA. Same radio, same cable, same seconds, same colours.*
+
+> [!IMPORTANT]
+> **These are experiments to find out how far this radio can go, not a firmware to install and follow.** They are published so that other people can take the pieces they want
+> into their own firmware or programs, with credit. I have no time to maintain or keep improving this as a product: expect no releases, no support and slow answers.
+> [What to take, and how](#take-the-pieces).
 
 > [!WARNING]
 > **This is a proof of concept, tested on one radio.** The FPGA image has never been used to transmit. An FPGA image that does not start cannot be repaired from
@@ -22,25 +27,46 @@ No RF tap, no extra SDR, no soldering: a modified FPGA image, a small patch to t
 
 ## What it looks like
 
-Both halves of each picture come from **the same seconds of the same recording**: in this mode the radio sends Yaesu's scope data and the I/Q together.
+In this mode the radio sends Yaesu's scope data and the I/Q together, so both sides of every picture are **the same seconds of the same recording**, drawn by the same code.
+The strip on top is the whole span the radio is watching, and the box is the piece shown below it.
 
-### Zoom in: 13 times finer
+### 100 kHz span: 126 Hz per point becomes 4.8
 
-A 100 kHz span, zoomed to 14 kHz. Where Yaesu's data has one point every 126 Hz, the I/Q shows the harmonics of a voice.
+A voice on an AM station. Yaesu's data shows that there is something. The I/Q shows every harmonic of the voice, going up and down with it.
 
-![Before: 126 Hz per point. After: 9.5 Hz per point](docs/img/zoom_bc100.webp)
+![100 kHz span, 4 kHz of it: a voice](docs/img/span100_voice.webp)
 
-### Music, note by note
+The station next to it, with music: held notes, one line each.
 
-A 50 kHz span, zoomed to 12 kHz.
+![100 kHz span, 5 kHz of it: music](docs/img/span100_music.webp)
 
-![Before: 63 Hz per point. After: 9.5 Hz per point](docs/img/zoom_bcg50.webp)
+### 50 kHz span: 63 Hz per point becomes 4.8
 
-### Four times faster
+![50 kHz span, 3 kHz of it: a voice](docs/img/span50_voice.webp)
 
-A second and a half of a 100 kHz span: 30 rows per second before, 120 after.
+![50 kHz span, 4.5 kHz of it: music](docs/img/span50_music.webp)
 
-![Before: 30 rows per second. After: 120](docs/img/speed_bc100.webp)
+Two CW stations 600 Hz apart, in the quiet end of 40 m:
+
+![50 kHz span, 1.6 kHz of it: CW](docs/img/span50_cw.webp)
+
+### Or faster instead of finer: 30 rows per second become 120
+
+The PC chooses, because it has the samples. One second of a 100 kHz span:
+
+![100 kHz span, 12 kHz of it, one second: 30 rows against 120](docs/img/speed_span100.webp)
+
+<details>
+<summary><b>10 kHz span and below: hardly any difference</b></summary>
+<br>
+
+Yaesu's own data is already fine there: 13 Hz per point at 10 kHz, 2.5 at 2 kHz. A good viewer is most of the difference. An SSB QSO:
+
+![10 kHz span, 3 kHz of it: SSB](docs/img/span10_ssb.webp)
+</details>
+
+You can also get that detail by setting the radio to a narrow span, but then those few kHz are all you see. With the I/Q you keep the whole 50 or 100 kHz and zoom
+where you want. The radio's own screen does not change.
 
 ### In the viewer
 
@@ -49,9 +75,6 @@ A second and a half of a 100 kHz span: 30 rows per second before, 120 after.
 | ![FT8](docs/img/viewer_ft8_5.webp)<br>**FT8 on 7.074 MHz**, 5 kHz, 1.6 Hz per point | ![SSB](docs/img/viewer_ssb10.webp)<br>**An SSB QSO on 7.142 MHz**, 10 kHz |
 | ![Broadcast](docs/img/viewer_bc50.webp)<br>**Broadcast stations**, 50 kHz, 77 rows/s | ![1 MHz](docs/img/viewer_w1000.webp)<br>**1 MHz at once**, in bursts |
 
-**Where it does not matter much:** at spans of 10 kHz and below, Yaesu's own data is already fine and a good viewer is most of the difference. The gain is in wide spans, in
-zooming into them, in speed, and in having real samples to work with. The radio's own screen does not change.
-
 ## What was achieved
 
 | | Stock | This project | State |
@@ -59,12 +82,13 @@ zooming into them, in speed, and in having real samples to work with. The radio'
 | Data that reaches the PC | 791 points of an 8-bit picture | **raw I/Q samples**, plus Yaesu's trace | on the radio |
 | Continuous I/Q | none | **100 kHz** (156,250 samples/s) | on the radio |
 | Sample size | none | 16 bits to 50 kHz, 8 bits with shared exponent above | on the radio |
-| Wider spans | none | 200 kHz to 1 MHz in bursts of 5,000 samples or more | on the radio |
+| Wider spans | none | 200 kHz to 1 MHz in bursts of 4,500 samples or more | on the radio |
 | Finest detail at a 50 kHz span | 63 Hz | 0.6 Hz (the PC chooses) | on the radio |
 | Waterfall | 30 rows/s | up to 120 rows/s | on the radio |
 | FPGA to display link | 0.58 Mbit/s | **4.6 Mbit/s**, 8 times | on the radio |
 | Display to PC link, as read | 1.4 Mbit/s | **6.75 Mbit/s** | on the radio, stock firmware too |
-| **200 kHz continuous**, 16 bits at 100 kHz | none | FPGA v13 with display 01-92 | simulated, not flashed yet |
+| **200 kHz continuous**, 16 bits at 100 kHz | none | FPGA v13 with display 01-93 | simulated, not flashed yet |
+| **Touch screen, keys and knobs from the PC** | none | display 01-93, with a stock FPGA too | simulated, not flashed yet |
 
 As far as we know, this is the first modified FPGA image running in an FT-710. We looked and found none; if you know of an earlier one, please open an issue.
 
@@ -114,21 +138,36 @@ venv/bin/python viewer/viewer.py                 # the radio
 - Only one program can read the scope at a time.
 - All options: `viewer.py --help`. To add it to the applications menu: `PYTHON=$PWD/venv/bin/python viewer/install.sh`.
 
-## For other projects
+### The radio's screen, from the PC
 
-This is meant to be reused. MIT licence, take what helps.
+The **Radio screen** button opens the panel: click to touch, wheel for the FUNC knob, and buttons for the front keys, so every menu is within reach of the mouse.
+The picture comes from a capture card on the radio's EXT-DISPLAY socket; without one you get the outline of the touch areas. It needs display 01-93, which has only run in simulation so far.
+**TUNE, MOX and PTT are refused inside the radio.**
+
+![The radio's screen in a window, with its keys and knobs below](docs/img/panel.webp)
+
+*The window with a real picture of the radio's screen.*
+
+## Take the pieces
+
+This is what the repository is for. Each piece stands on its own, and the MIT licence lets you use, change and sell it. **All it asks for is credit:** keep the copyright notice in what you copy,
+and a line in your README with a link here is appreciated. Fork freely; there is no need to ask.
 
 | You make | Start here |
 |---|---|
 | A PC program that already shows the FT-710 scope | [Stream format](docs/stream-format.md): how to turn it on and decode it. [`viewer/stream.py`](viewer/stream.py) is a reference decoder of about 100 lines |
 | Custom display firmware | [Merging with other firmware](docs/how-it-works.md#merging-with-other-firmware): `build.py --image` adds the relay after your image, and stops if both want the same hook |
+| A remote panel | [`display/remote.c`](display/remote.c) and [`viewer/remote.py`](viewer/remote.py): touch, keys and knobs from the PC in 80 lines, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
+| Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |
 
-## Status and what is next
+## Status
+
+Where the experiments stand. The open ones may or may not get done here; take any of them.
 
 - [x] FPGA v12 and display 01-91: continuous I/Q to 100 kHz, on the radio, no FPGA frame lost in the tests
-- [x] FPGA v13 and display 01-92: 200 kHz continuous, recovery from lost bytes. All simulations pass
-- [ ] v13 and 01-92 on the radio. **The patches will be published here after that**, not before
+- [x] FPGA v13 and display 01-93: 200 kHz continuous, recovery from lost bytes, the panel from the PC. Simulated
+- [ ] v13 and 01-93 on the radio. **The patches will be published here after that**, not before
 - [ ] Transmit test into a dummy load
 - [ ] A bridge to the usual SDR programs
 - [ ] The viewer on Windows and macOS
