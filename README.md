@@ -181,7 +181,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 Where the experiments stand. The open ones may or may not get done here; take any of them.
 
 - [x] FPGA v12 and display 01-91: continuous I/Q to 100 kHz, on the radio, no FPGA frame lost in the tests
-- [x] FPGA v13 and display 01-93: 200 kHz continuous, recovery from lost bytes, the panel from the PC. Simulated; the last whole-chip tests of v13 (power-up and updater) are still running
+- [x] FPGA v13 and display 01-93: 200 kHz continuous, recovery from lost bytes, the panel from the PC. Simulated, whole chip included
 - [ ] v13 and 01-93 on the radio. **The patches will be published here after that**, not before
 - [ ] Transmit test into a dummy load
 - [ ] A bridge to the usual SDR programs
