@@ -37,6 +37,12 @@ Raw I/Q over the USB cable it already has, its screen and keys from the PC, and 
 In this mode the radio sends Yaesu's scope data and the I/Q together, so both sides of every picture are **the same seconds of the same recording**, drawn by the same code.
 The strip on top is the whole span the radio is watching, and the box is the piece shown below it.
 
+### 200 kHz span: 253 Hz per point becomes 9.5
+
+An AM station with somebody talking, one thirtieth of what the radio is receiving. Every curved line on the right is a harmonic of the voice.
+
+![200 kHz span, 7 kHz of it: a voice](docs/img/span200_voice.webp)
+
 ### 100 kHz span: 126 Hz per point becomes 4.8
 
 A voice on an AM station. Yaesu's data shows that there is something. The I/Q shows every harmonic of the voice, going up and down with it.
@@ -63,6 +69,16 @@ The PC chooses, because it has the samples. One second of a 100 kHz span:
 
 ![100 kHz span, 12 kHz of it, one second: 30 rows against 120](docs/img/speed_span100.webp)
 
+### 500 kHz and 1 MHz: finer, but not by as much
+
+There is no room in the cable for all the samples, so they come in bursts: 203 Hz per point instead of 632, and 610 instead of 1,264. Noise is smoother and the weak carriers between stations show.
+
+![500 kHz span, 30 kHz of it](docs/img/span500.webp)
+
+![1 MHz span, 70 kHz of it](docs/img/span1000.webp)
+
+*From 200 kHz up these are from FPGA v13. While its I/Q is on, Yaesu's own data comes 15 times a second instead of 30, and that is what the left side shows.*
+
 <details>
 <summary><b>10 kHz span and below: hardly any difference</b></summary>
 <br>
@@ -72,7 +88,7 @@ Yaesu's own data is already fine there: 13 Hz per point at 10 kHz, 2.5 at 2 kHz.
 ![10 kHz span, 3 kHz of it: SSB](docs/img/span10_ssb.webp)
 </details>
 
-You can also get that detail by setting the radio to a narrow span, but then those few kHz are all you see. With the I/Q you keep the whole 50 or 100 kHz and zoom
+You can also get that detail by setting the radio to a narrow span, but then those few kHz are all you see. With the I/Q you keep the whole 200 kHz and zoom
 where you want. The radio's own screen does not change.
 
 ### In the viewer
@@ -87,15 +103,14 @@ where you want. The radio's own screen does not change.
 | | Stock | This project | State |
 |---|---|---|---|
 | Data that reaches the PC | 791 points of an 8-bit picture | **raw I/Q samples**, plus Yaesu's trace | on the radio |
-| Continuous I/Q | none | **100 kHz** (156,250 samples/s) | on the radio |
-| Sample size | none | 16 bits to 50 kHz, 8 bits with shared exponent above | on the radio |
-| Wider spans | none | 200 kHz to 1 MHz in bursts of 4,500 samples or more | on the radio |
+| Continuous I/Q | none | **200 kHz** (312,500 samples/s): 3 frames lost of 261,058 in ten minutes | on the radio |
+| Sample size | none | 16 bits to 100 kHz, 8 bits with shared exponent above | on the radio |
+| Wider spans | none | 500 kHz and 1 MHz in bursts of 4,000 samples or more | on the radio |
 | Finest detail at a 50 kHz span | 63 Hz | 0.6 Hz (the PC chooses) | on the radio |
 | Waterfall | 30 rows/s | up to 120 rows/s | on the radio |
-| FPGA to display link | 0.58 Mbit/s | **4.6 Mbit/s**, 8 times | on the radio |
+| FPGA to display link | 0.58 Mbit/s | **6.1 Mbit/s**, 10 times | on the radio |
 | Display to PC link, as read | 1.4 Mbit/s | **6.75 Mbit/s** | on the radio, stock firmware too |
-| **200 kHz continuous**, 16 bits at 100 kHz | none | FPGA v13 with display 01-93 | simulated, not flashed yet |
-| **Touch screen, keys and knobs from the PC** | none | display 01-93, with a stock FPGA too | simulated, not flashed yet |
+| **Touch screen, keys and knobs from the PC** | none | menus, long presses, the dial | on the radio |
 
 As far as we know, this is the first modified FPGA image running in an FT-710. We looked and found none; if you know of an earlier one, please open an issue.
 
@@ -148,7 +163,7 @@ venv/bin/python viewer/viewer.py                 # the radio
 ### Everything Yaesu's CAT leaves out
 
 Menus, scope settings, long presses, soft keys: much of this radio can only be reached with a finger. Here the PC has that finger, in two ways.
-Both need display 01-93, which has only run in simulation so far.
+Both need display 01-93.
 
 **With the mouse.** The **Radio screen** button opens the panel: click to touch, wheel for the FUNC knob, and buttons for the front keys, so every menu is within reach of the mouse.
 The picture comes from a capture card on the radio's EXT-DISPLAY socket; without one you get the outline of the touch areas.
@@ -156,6 +171,10 @@ The picture comes from a capture card on the radio's EXT-DISPLAY socket; without
 ![The radio's screen in a window, with its keys and knobs below](docs/img/panel.webp)
 
 *The window with a real picture of the radio's screen.*
+
+![The FUNC menu, the span choice and the NB level, opened from the PC](docs/img/panel_radio.webp)
+
+*Three things CAT cannot do, done from the PC on the radio.*
 
 **With CAT commands.** `viewer.py --share-cat` opens a CAT port for other programs at `~/.cache/ft710-cat`. Yaesu's commands go to the radio as they are, so a logger can work next to the viewer, and there are new ones:
 
@@ -168,7 +187,9 @@ The picture comes from a capture card on the radio's EXT-DISPLAY socket; without
 | `XN2-03;` | turn the FUNC knob three steps back (1 dial, 2 FUNC, 3 STEP) |
 | `XR;` | `XR1;` if the radio takes these orders |
 
-Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FIRMWARE UPDATE menu line.
+If the PC goes silent with a finger or a key down, the radio lets go by itself.
+Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FIRMWARE UPDATE menu line (this last part, only tested in simulation).
+The screen can still start a voice or CW memory, and that transmits.
 
 ## Take the pieces
 
@@ -187,9 +208,8 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 
 Where the experiments stand. The open ones may or may not get done here; take any of them.
 
-- [x] FPGA v12 and display 01-91: continuous I/Q to 100 kHz, on the radio, no FPGA frame lost in the tests
-- [x] FPGA v13 and display 01-93: 200 kHz continuous, recovery from lost bytes, the panel from the PC. Simulated, whole chip included
-- [ ] v13 and 01-93 on the radio. **The patches will be published here after that**, not before
+- [x] FPGA v13 and display 01-93 on the radio: 200 kHz continuous, recovery from lost bytes, the panel from the PC
+- [x] [The patches](patches/), with [the risks](docs/flashing.md)
 - [ ] [A bridge to the usual SDR programs](https://github.com/JanitorHead/ft710-lab/issues/3): listen, decode and record the whole 200 kHz. Next here
 - [ ] [Transmit test](https://github.com/JanitorHead/ft710-lab/issues/2) into a dummy load
 - [ ] [The viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4)

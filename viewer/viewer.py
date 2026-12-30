@@ -401,7 +401,7 @@ class Main(QMainWindow):
             if on and now - self.last_iq > 5: self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         elif on and now - self.last_iq > 5:
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
-        if on and fr and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))
+        if on and fr and self.same > 1 and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))      # not on a single status: it may be damaged
     def closeEvent(self, e):
         self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))

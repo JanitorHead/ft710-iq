@@ -10,7 +10,7 @@ The spectrum does not go through the CAT port or the sound card. It leaves by a 
 
 | Leg | Stock | Now |
 |---|---|---|
-| FPGA to display CPU (RZ/A1H): SPI, the FPGA is master. Pins R18 clock, T18 select, N14 data | 576 kbit/s; a frame of 1,700 bytes 30 times a second, of which 850 bytes are padding that nobody reads [code] | 4.608 Mbit/s in use [radio], 6.144 Mbit/s in v13 [sim] |
+| FPGA to display CPU (RZ/A1H): SPI, the FPGA is master. Pins R18 clock, T18 select, N14 data | 576 kbit/s; a frame of 1,700 bytes 30 times a second, of which 850 bytes are padding that nobody reads [code] | 4.608 Mbit/s in v12 [radio], 6.144 Mbit/s in v13 [radio] |
 | Display CPU to FT4222H: SPI, **the PC is master** | blocks of 4,096 bytes ending in `FF 01 EE 01` four times | the same pins; units of 1,700 and 1,184 bytes |
 | FT4222H to PC | USB Hi-Speed | the same |
 
@@ -122,12 +122,12 @@ The message is in [Stream format](stream-format.md#orders-to-the-panel).
 
 ## Limits
 
-| Span | Samples/s | v12, on the radio | v13, simulated |
+| Span | Samples/s | v12, on the radio | v13, on the radio |
 |---|---|---|---|
 | to 50 kHz | to 78,125 | 16 bits, continuous | 16 bits, continuous |
 | 100 kHz | 156,250 | 8 bits, continuous | 16 bits, continuous |
 | 200 kHz | 312,500 | 8 bits, 69 % of the time | 8 bits, continuous |
-| 500 kHz | 833,333 | 8 bits, 26 % | 8 bits, bursts |
-| 1 MHz | 1,250,000 | 8 bits, 17 % | 8 bits, bursts |
+| 500 kHz | 833,333 | 8 bits, 26 % | 8 bits, 39 % |
+| 1 MHz | 1,250,000 | 8 bits, 17 % | 8 bits, 26 % |
 
-The FPGA ran at 6.1 Mbit/s already in v12, but the display read nothing: its manual asks for 60 ns of clock low and data hold and it had 54 [radio, inferred]. v13 stretches both to 72 ns.
+The FPGA ran at 6.1 Mbit/s already in v12, but the display read nothing: its manual asks for 60 ns of clock low and data hold and it had 54 [radio, inferred]. v13 stretches both to 72 ns, and the radio reads it without errors [radio].

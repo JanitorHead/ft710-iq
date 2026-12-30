@@ -10,7 +10,7 @@ Every image that reached the radio, and what it taught. The simulations passed e
 | v10 | 01-90 | No frame lost |
 | v11 | 01-90 | Clean I/Q. 60 s, 0 of 14,322 frames lost |
 | **v12** | **01-91** | 16 bits, 100 kHz continuous, bursts to 1 MHz |
-| v13 | 01-93 | not flashed yet: 200 kHz continuous, recovery from lost bytes, the queue fixed, the panel from the PC |
+| **v13** | **01-93** | 200 kHz continuous: ten minutes, 3 of 261,058 frames lost. No false lines. The panel from the PC. No realigning in 15 changes of mode |
 
 v7 had the fast link on from power-up. It was never flashed: if the display had not understood it, there would have been no way to reach the update menu.
 

@@ -44,6 +44,6 @@ v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee
 | `fpga/` | the circuit, its bench, the tools that graft it, the simulators of the whole chip |
 | `display/` | the relay, the remote panel, their build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
 | `radio/` | tools for a real radio |
-| `patches/` | a change our simulations need in Reid-n0rc's repository |
+| `patches/` | FPGA v13 and display 01-93 for `patch.py apply`, and a change our simulations need in Reid-n0rc's repository |
 
 **Never commit** firmware, `.SFL` files, images or netlists. `.gitignore` and a check on every push help with that.

@@ -3,7 +3,7 @@
 > [!WARNING]
 > You can end up with a radio that neither receives nor transmits. Nobody here can fix it for you. This has been done on **one** radio.
 
-The patches for v13 and display 01-93 are not published yet, because they have not run on a radio. This page is here so that you can judge the risk first.
+The patches for FPGA v13 and display 01-93 are in [`patches/`](../patches/). They have run on that radio for some hours, not for a year. Read this page first and judge the risk.
 
 ## What can go wrong
 
@@ -23,18 +23,28 @@ Without that FPGA there is no reception, scope or transmission. The JTAG way (lo
 
 - At power-up the FPGA image matches the original on every output pin and every clock, receiving and transmitting, in the simulation of the whole chip.
 - Yaesu's own update sequence was simulated on the modified image, cold and after using the fast link: it erases, writes and verifies Yaesu's blocks correctly. Three blocks of 537 were simulated.
-- **On the radio**, modified images have been replaced by newer ones from the SD card several times (v8 to v12). Going back to Yaesu's own image has been simulated, not done.
+- **On the radio**, modified images have been replaced by newer ones from the SD card several times (v8 to v13). Going back to Yaesu's own image has been simulated, not done.
 - The boot code, the bank switching and the updater of the display are byte for byte Yaesu's.
 - The new code does nothing until register `0x2E` turns the stream on.
 
 ## Not tested
 
 - **Transmitting** with the modified FPGA, not even into a dummy load.
-- More than some minutes of continuous streaming at a time.
+- More than ten minutes of continuous streaming at a time.
 - Any other radio, region or firmware version.
 - The JTAG recovery.
 
-## If you flash it one day
+## If you flash it
+
+The patches hold only what changes, not Yaesu's firmware. You make the files for the SD card from Yaesu's own download, and the script stops if it is not the exact version:
+
+```
+git clone https://github.com/Reid-n0rc/FT-710_Firmware upstream      # its tools read and write the update files
+python3 patch.py apply YAESU_DOWNLOAD.zip patches/FT-710_SDR_V0193.patch card/
+python3 patch.py apply YAESU_DOWNLOAD.zip patches/FT-710_DISPLAY_V0193.patch card/
+```
+
+Display 01-93 also works on its own with Yaesu's FPGA, and gives the screen, keys and knobs from the PC. That has been simulated, not tried on a radio.
 
 1. Have Yaesu's original files for **exactly** MAIN V01-12, DISPLAY V01-08 and SDR V01-04 on another card, and a backup of your settings.
 2. A steady power supply. **Disconnect the antenna and do not touch any control:** with a moving S-meter the update failed at once with `UPDATE ERROR` and nothing written. With the antenna off, it worked.

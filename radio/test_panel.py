@@ -30,7 +30,7 @@ try:
         if s["TX;"] != "0": raise SystemExit("transmitting")
     step("key NB", lambda: key("NB"), lambda: key("NB"), "NB0;"); step("key NAR", lambda: key("NAR"), lambda: key("NAR"), "NA0;")
     step("dial 5 steps", lambda: turn(1, 5), lambda: turn(1, -5), "FA;"); step("menu with FUNC", lambda: key("FUNC"), lambda: key("FUNC")); step("touch on SPAN", lambda: touch(600, 450), lambda: touch(600, 450))
-    say(1.3, key=K["NB"]); say(.5); photo("long_NB"); print("after a long NB (its level, on the screen): the same in CAT:", state() == s0)
+    step("NB held down", lambda: (say(1.3, key=K["NB"]), say(.5)), lambda: key("NB"))
     print("WRONG: %s" % bad if bad else "panel correct"); print("after :", state())
 finally:
     try: say(.2)

@@ -118,7 +118,7 @@ Display 01-91 has only the first six.
 
 ## Orders to the panel
 
-For [`display/remote.c`](../display/remote.c), display 01-93. Simulated with Yaesu's real firmware, not on a radio yet. [`viewer/remote.py`](../viewer/remote.py) builds the messages.
+For [`display/remote.c`](../display/remote.c), display 01-93. Tested on the radio with `radio/test_panel.py`. [`viewer/remote.py`](../viewer/remote.py) builds the messages.
 
 Use `FT4222_SPIMaster_SingleReadWrite` instead of `SingleRead` and fill the bytes you write with the same 16-byte message, over and over. Four 32-bit words, little-endian:
 
