@@ -42,6 +42,7 @@ QCheckBox { background: #182132; border: 1px solid #26334a; border-radius: 11px;
 QToolButton { background: #182132; border: 1px solid #26334a; border-radius: 5px; padding: 4px 10px } QToolButton:hover { border-color: #3f76a8 } QToolButton::menu-indicator { image: none } QMenu { background: #121a29; border: 1px solid #26334a }
 QComboBox { background: #182132; border: 1px solid #26334a; border-radius: 5px; padding: 3px 8px; min-width: 48px } QComboBox:hover { border-color: #3f76a8 } QComboBox::drop-down { border: 0; width: 18px } QComboBox::down-arrow { image: url(ARROW); width: 9px; height: 6px } QComboBox QAbstractItemView { background: #182132; selection-background-color: #14507f; border: 1px solid #26334a }
 QSlider::groove:horizontal { height: 4px; background: #26334a; border-radius: 2px } QSlider::sub-page:horizontal { background: #3f76a8; border-radius: 2px } QSlider::handle:horizontal { width: 12px; margin: -5px 0; background: #c9d4e5; border-radius: 6px }
+QWidget#panel { background: #0e1420 } QPushButton { background: #182132; border: 1px solid #26334a; border-radius: 5px; padding: 7px 4px; font-weight: bold } QPushButton:hover { border-color: #3f76a8 } QPushButton:pressed { background: #14507f; border-color: #3fa9ff } QLabel#knob { background: #121a29; border: 1px solid #26334a; border-radius: 13px; padding: 5px; color: #6fc3ff }
 QToolTip { background: #182132; color: #c9d4e5; border: 1px solid #3f76a8 } QStatusBar QLabel { color: #8b9ab2 } QStatusBar::item { border: 0 }"""
 COUNTS_PER_DB = 2.0     # scale of Yaesu's trace, measured with radio/measure_db.py
 
@@ -314,6 +315,7 @@ class Main(QMainWindow):
         bright = slider("Brightness", -20, 20, 0, lambda x: look(level=x)); contrast = slider("Contrast", 15, 100, 70, lambda x: look(gain=115 - x)); thick = slider("Row height", 1, 6, 1, lambda x: look(per_row=x))
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
         n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
+        self.panel = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
         self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
                          "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x)))}
@@ -340,7 +342,7 @@ class Main(QMainWindow):
             while b := f.read(16384): feed(b); time.sleep(len(b) / self.a.bytes)
             return
         while True:                                             # radio off: the reader ends at once; keep trying
-            self.open_cat(); self.child = subprocess.Popen([sys.executable, self.a.reader, self.a.lib], stdout=subprocess.PIPE)
+            self.open_cat(); self.child = subprocess.Popen([sys.executable, self.a.reader, self.a.lib], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             while b := self.child.stdout.read(16384): self.note = "No scope data from the radio: is it off?" if b == b[:1] * len(b) else ""; feed(b)
             self.child.wait(); self.note = "No scope data: the radio is off or another program is using it. Still trying."; time.sleep(2)
     def open_cat(self):
@@ -352,6 +354,13 @@ class Main(QMainWindow):
         if not self.cat: return
         try: self.cat.send(s)
         except OSError: self.cat = None                         # cable unplugged: open_cat opens it again
+    def open_panel(self):
+        if not self.panel: import panel; self.panel = panel.Panel(self.tell, self.keep); self.panel.setStyleSheet(self.styleSheet()); self.panel.resize(820, 640)
+        self.panel.show(); self.panel.raise_(); self.said = None
+    def tell(self, m):
+        """A message for display/remote.c, through the reader."""
+        try: self.child and (self.child.stdin.write(m), self.child.stdin.flush())
+        except OSError: pass                                    # the reader is starting again
     def want(self, span):
         """Value of register 0x2E with the best quality that fits each span."""
         if not self.hires.isChecked(): return 1
@@ -379,7 +388,7 @@ class Main(QMainWindow):
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         if on and fr and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))
     def closeEvent(self, e):
-        self.timer.stop()
+        self.timer.stop(); self.panel and self.panel.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))
         if self.hires.isChecked(): self.send("SPSW002E0001;")
         self.restore()
@@ -405,6 +414,7 @@ class Main(QMainWindow):
                 continue
             self.last_live = time.monotonic()
             if kind == "status": self.last_trace = self.last_trace or self.last_live
+            if self.panel and self.panel.isVisible() and (can := b[192 if kind == "status" else 3104:][:4] == b"RC01") != self.said: self.said = can; self.panel.able(can)
             new = Frame(b[4:155]) if kind == "status" else Frame(b[2916:3067], b[:850])
             if not new.sane: self.odd += 1; continue
             fr = self.v.frame = new

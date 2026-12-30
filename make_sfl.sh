@@ -1,7 +1,7 @@
 # usage: make_sfl.sh IMAGE.bin (FPGA) : FPGA and DISPLAY update files -> out/sfl/, checked with the rules of the radio's own updater, then
 # decoded again and compared. Copies nothing to a card or a radio. Never commit or share the result (it contains Yaesu's firmware).
 set -e; cd "$(dirname "$0")"; . ./env.sh; mkdir -p out/sfl/orig out/sfl/t; O=out/sfl; T=upstream/tools; python3 -c "import zipfile,sys; [open('$O/orig/'+n.split('/')[-1],'wb').write(z.read(n)) for z in [zipfile.ZipFile(sys.argv[1])] for n in z.namelist() if n.endswith('.SFL')]" upstream/Firmware/*.zip
-S=FT-710_SDR_V0193.SFL; D=FT-710_DISPLAY_V0192.SFL; rm -f $O/FT-710_*.SFL      # SOFT VERSION shows 01-92 for the DISPLAY; the FPGA still says 01-04
+S=FT-710_SDR_V0193.SFL; D=FT-710_DISPLAY_V0193.SFL; rm -f $O/FT-710_*.SFL      # SOFT VERSION shows 01-93 for the DISPLAY; the FPGA still says 01-04
 python3 -I $T/sfl_encode.py --header-from $O/orig/FT-710_SDR_V0104.SFL "$1" $O/$S
 python3 -I $T/sfl_encode.py --header-from $O/orig/FT-710_DISPLAY_V0108.SFL out/display/display_iq.bin $O/$D
 # the encoder must give back Yaesu's own files from the unmodified images

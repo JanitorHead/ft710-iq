@@ -1,4 +1,4 @@
-/* I/Q relay for the DISPLAY CPU (firmware V01-08) and the SDR image v12 (fpga/stream.v): FPGA frames of 1,700 bytes, up to 435 per second, 70 us apart -> PC.
+/* I/Q relay for the DISPLAY CPU (firmware V01-08) and the modified FPGA (fpga/stream.v): FPGA frames of 1,700 bytes, up to 435 per second, 70 us apart -> PC.
    The serial link with MAIN needs a task to run every few bytes and its FIFO holds 0.5 ms; an overrun stops it for good and the DISPLAY then
    restarts the radio. So nothing is copied: a DMA writes the FPGA frames into a ring, another reads them from there to the PC, and the interrupts
    only move pointers.
@@ -70,9 +70,11 @@ void on_pc_frame(void) {                        /* interrupt: the PC has read a 
     }
     S->rd = r; REG(0xE8200440) = from; REG(0xE8200444) = 0xE800C804; REG(0xE8200448) = n; dmac9_enable();
 }
+void remote(void);                              /* remote.c */
 int on_task(int ticks) {
     if (S->magic != ON) { for (u32 p = (u32)S, e = p + sizeof(struct state); p != e; p += 4) REG(p) = 0; __asm__ volatile("dsb"); S->magic = ON; }
     if (SCLSR5 & 1) { SCLSR5 = 0; S->diag[OVERRUNS]++; }                         /* the firmware never clears an overrun: the link with MAIN would stay dead */
+    remote();
     u8 e = SPSR2;
     if (e & 5) { SPSR2 = e & ~5; S->diag[LINK]++; }
     return itron_dly_tsk(ticks);

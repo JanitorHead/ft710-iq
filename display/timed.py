@@ -4,6 +4,7 @@ usage: timed.py IMAGE.bin SECONDS OUT.bin [seed] [--mode turbo|slow|normal] [--s
 --mode: what the FPGA sends (fpga/stream.v: 435 or 300 frames/s, 70 or 375 us apart; normal: Yaesu's own); --race: share of the FPGA frames whose DMA-end interrupt comes
 after the select line's (only 0.2 us apart); --off: normal frames for 0.7 s; --nopc: the PC reads nothing from A to B; --overrun: the serial FIFO overflows once;
 --cut: the FPGA link loses that many bytes in one frame at that time and in another every 0.2 s after it, and one more with an SPI overrun;
+--remote: the PC also drives the panel (display/remote.c), with the script in SCRIPT;
 --late: every interrupt of the FPGA link is served this much later.
 Model: 400 MHz CPU at 2 cycles per instruction; every access to the uncached mirror 0x60000000.. or to a peripheral costs NS more
 (default 300: from about 180 the first relay freezes the link as it did in the radio). RSPI2 receives from
@@ -12,11 +13,11 @@ PC: reads without pause, 6.75 Mbit/s; it gets FF when the DMA is not ready 8 byt
 MAIN: a status frame every 40 ms, 31.8 us per byte, sent again after 30 ms without ACK, 3 times. SCIF5: 16-byte FIFO; an overrun stops the
 reception until SCLSR is cleared, as the manual says."""
 import argparse, collections, os, random, struct, sys, time
-sys.path[:0] = ["upstream/tools", "viewer"]; import stream; import display_boot_emu as E
+sys.path[:0] = ["upstream/tools", "viewer"]; import remote, stream; import display_boot_emu as E
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_HOOK_CODE, arm_const as A
 E.LIBSPACE_END = 0
 p = argparse.ArgumentParser(); p.add_argument("image"); p.add_argument("seconds", type=float); p.add_argument("out"); p.add_argument("seed", type=int, nargs="?", default=1)
-p.add_argument("--slow", type=float, default=300); p.add_argument("--off", type=float); p.add_argument("--overrun", type=float); p.add_argument("--mode", default="turbo", choices=("turbo", "slow", "normal")); p.add_argument("--late", type=float, default=0.); p.add_argument("--race", type=float, default=0.); p.add_argument("--nopc", type=float, nargs=2); p.add_argument("--cut", type=float, nargs=2); p.add_argument("--boot", type=int, default=150); a = p.parse_args()
+p.add_argument("--slow", type=float, default=300); p.add_argument("--off", type=float); p.add_argument("--overrun", type=float); p.add_argument("--mode", default="turbo", choices=("turbo", "slow", "normal")); p.add_argument("--late", type=float, default=0.); p.add_argument("--race", type=float, default=0.); p.add_argument("--nopc", type=float, nargs=2); p.add_argument("--cut", type=float, nargs=2); p.add_argument("--remote", action="store_true"); p.add_argument("--boot", type=int, default=150); a = p.parse_args()
 GICD, GICC = 0xE8201000, 0xE8202000; RXI, TXI, TICK, MS, SDR_DONE, PC_DONE, SDR_SS = 0xF3, 0xF4, 0x86, 0x87, 0x2E, 0x32, 0x217
 D = 18.432e6; T = b"\xff\x01\xee\x01" * 4; PCB = 8 / 6.75e6; BYTE = 11 / 345600
 
@@ -41,7 +42,9 @@ class Radio(E.Boot):
         if x == 0xE8009824: return int(self.orer)
         if x == 0xE8009808: return self.io.get(x, 0xF8)
         if x == 0xE800D803: return 0xA0 | self.ovrf
-        if x == 0xE800C803: return 0xA0
+        if x == 0xE800C803: self.mosi(); return 0xA0 | self.over0
+        if x == 0xE800C822: self.mosi(); return len(self.rx0)
+        if x == 0xE800C804: return self.rx0.pop(0) if self.rx0 else 0
         if x & 0xFFFFF000 == 0xFCFEE000: return {0x24: 0xE8, 0x04: self.rng.getrandbits(8)}.get(x & 0xFF, self.io.get(x, 0))     # I2C of the touch panel: always ready
         return self.io.get(x, 0) if (x & 0xFFFFF000) in (0xE8200000, 0xE8201000, 0xE8202000, 0xE8009000, 0xE800D000, 0xE800C000) else super().on_io_read(uc, off, size, base)
     def on_io_write(self, uc, off, size, v, base):
@@ -55,6 +58,7 @@ class Radio(E.Boot):
         if x == GICC + 0x10 and self.active: self.active.pop()
         elif x == 0xE800980C: self.to_main.append((self.t, v & 255))
         elif x == 0xE8009824 and not v & 1: self.cleared += self.orer; self.orer = False
+        elif x == 0xE800C803 and not v & 1: self.over0 = False; self.at0 = int(self.t / PCB) + 1
         elif x == 0xE800D803: self.ovrf &= v; self.listen()
         elif x == 0xE800D800:
             if self.spe and not v & 0x40: self.keep(); self.token += 1
@@ -67,6 +71,12 @@ class Radio(E.Boot):
             if v & 1 and not self.dma9: self.dma9 = True; self.src = self.io.get(0xE8200440, 0); self.len = self.io.get(0xE8200448, 0); self.sent.add((self.src, self.len)); self.pc_ready()
             if v & 2: self.dma9 = False
             self.io[x] = 0
+    rx0 = []; over0 = False; at0 = 0
+    def mosi(self):
+        """Bytes the PC has written since the last look: 32 at most, then an overrun until it is cleared."""
+        n = int(self.t / PCB); m = min(n - self.at0, 32 - len(self.rx0)) if not self.over0 else 0
+        if m > 0: s = said(self.at0 * PCB); q = int.from_bytes((s * 6)[self.at0 % 16:][:m + 1], "big"); self.rx0 += list((q >> 5 & (1 << 8 * m) - 1).to_bytes(m, "big")); self.at0 += m      # three bits late, as if the link had slipped
+        if n > self.at0 and len(self.rx0) == 32: self.over0 = True
     def ready(self):
         if self.spe and self.dma5 and self.ended is not None: self.wait.append(self.t - self.ended); self.ended = None
     def pick(self):
@@ -87,8 +97,13 @@ class Radio(E.Boot):
         rd = lambda x: int.from_bytes(self.uc.mem_read(x, 4), "little"); self.top = next(rd(t) for t in (rd(0x208DBBA0 + 4 * k) for k in range(64)) if t and any(0x20112288 <= rd(rd(t) + 4 * i) < 0x20112450 for i in range(40))); self.low = self.top
         def stack(uc, kind, addr, size, v, u): self.low = min(self.low, addr)
         self.uc.hook_add(UC_HOOK_MEM_WRITE, stack, begin=self.top - 0x180, end=self.top)
+        if a.remote:                                                             # the panel as in use, not starting up: GUI link up, main screen, no mouse button latched
+            self.calls = []; uc = self.uc; uc.mem_write(0x20800495, b"\1"); uc.mem_write(0x208F0B2A, b"\x20"); uc.mem_write(0x20800030, bytes(48)); reg = lambda k: uc.reg_read((A.UC_ARM_REG_R0, A.UC_ARM_REG_R1)[k])
+            for at, what in ((0x20102348, "finger down"), (0x2010239C, "finger up"), (0x20113294, "key"), (0x20115B04, "knob")):
+                uc.hook_add(UC_HOOK_CODE, lambda u, pc, n, w: 0x2042BC10 <= uc.reg_read(A.UC_ARM_REG_LR) < 0x20430000 and self.calls.append((round(self.t, 2), w, *([reg(0), reg(1)] if w in ("finger down", "key") else list(uc.mem_read(reg(0), 2)) if w == "knob" else []))), what, begin=at, end=at)
         self.uc.mem_write(0x605C0C60, SDMAP); self.panel = []; self.sent = set()
         self.next_cut = a.cut[0] if a.cut else 0.; self.wait = []; self.ev = []; self.n = collections.Counter(); self.frame = 0; self.lost = []; self.kept = []; self.acks = []; self.boot_error = None
+        if a.remote: self.at(3.55, lambda: (self.uc.mem_write(0x208F0B2A, b"\x40"), self.uc.mem_write(0x208F0BC6, b"\2"), self.uc.mem_write(0x208F0C46 + 2 * 45, b"FIRMWARE UPDATE      ")))
         self.at(.0001, self.tick); self.at(.0002, self.ms); self.at(.0003, self.sdr_start); self.tend = .0123; self.wire = []; self.fc = 0; self.at(.0123, self.pc_ready); self.at(.02, self.main_send)
         if a.overrun: self.at(a.overrun, self.flood)
     def at(self, dt, f, *k): self.n["ev"] += 1; self.ev.append((self.t + dt, self.n["ev"], f, k))
@@ -174,6 +189,13 @@ class Radio(E.Boot):
             if uc.reg_read(A.UC_ARM_REG_CPSR) & 0x20: pc |= 1
         self.worst = worst; self.wall = time.time() - wall
 
+SCRIPT = [(0, {}), (.6, dict(x=66, y=450, down=1)), (.7, {}), (.9, dict(key=0x30F)), (1., {}), (1.1, dict(key=0x302)), (1.2, dict(key=0x301)), (1.3, {}), (1.4, dict(knob=2, steps=-3, number=1)), (1.5, dict(knob=1, steps=5, number=2)),
+          (1.6, dict(knob=4, steps=9, number=3)), (1.7, dict(key=0x303, number=3)), (2.9, dict(number=3)), (3.1, dict(key=0x30B, number=3)), (3.3, None),
+          (3.6, dict(number=3)), (3.7, dict(key=0x30F, number=3)), (3.8, dict(number=3))]          # a touch on the first key of the bottom row, FUNC, MOX, TUNE, knobs, NB for 1.2 s, BAND and the PC dies with it down; then FUNC again,
+#           on the menu line FIRMWARE UPDATE, which must do nothing
+def said(t):
+    if not a.remote: return bytes(16)
+    s = [q for k, q in SCRIPT if k <= t][-1]; return bytes(16) if s is None else remote.message(**s)
 img = open(a.image, "rb").read(); RELAY = len(img) > os.path.getsize("upstream/build/FT-710_DISPLAY_V0108.bin")
 FR = {}
 SDMAP = bytes((i * 167 + (i >> 8)) & 255 for i in range(0x20000)); STATUS = open("out/display/status.bin", "rb").read(); assert len(STATUS) == 151
@@ -193,3 +215,6 @@ got = [f for k, f in units if k == "fpga"]; where = {f: k for k, f in FR.items()
 st = [f for k, f in units if k == "status"]; print("FPGA frames at the PC: %d, unknown %d, jumps %d %s; status blocks %.0f/s, S-meter values seen %d, diag %s" % (len(got), seq.count(-1), len(gaps), gaps[:8], len(st) / b.t, len({f[4 + 94] for f in st} | {f[2916 + 94] for k, f in units if k == "block"}), struct.unpack("<7I", st[-1][164:192]) if st else "-"))
 seen = [v for i, (k, v) in enumerate(b.panel) if i and v != b.panel[i - 1][1]]; good = {f[:850] for f in FR.values()}
 print("panel: %.1f new traces/s, %d of %d whole; SD cluster map intact: %s; units sent to the PC: %s" % (len(seen) / b.t, sum(v in good for v in seen), len(seen), bytes(b.uc.mem_read(0x605C0C60, 0x20000)) == SDMAP, sorted({"%X+%d" % x for x in b.sent if x[1] != 6800}) + ["%d groups" % sum(x[1] == 6800 for x in b.sent)]))
+if a.remote:
+    c = [x for i, x in enumerate(b.calls) if not i or x[1:] != b.calls[i - 1][1:]]; m = bytes(v for _, v in b.to_main); print("remote: calls", [" ".join(["%.2f" % x[0], x[1], *("%X" % v if x[1] == "key" else str(v) for v in x[2:])]) for x in c])
+    print("remote: frames to MAIN", [m[i:i + n].hex(" ") for i in range(len(m)) for n in (6, 7) if m[i] == 0xE0 + (n == 7) and len(m) >= i + n and sum(m[i:i + n - 1]) & 255 == m[i + n - 1]])
