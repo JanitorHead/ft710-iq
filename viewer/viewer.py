@@ -125,8 +125,10 @@ def to_pixels(v, f0, df, fa, hz, x0, x1):
     return o
 
 
-# of the spectrum: background, fill at the top and at the bottom, live line, average line
-INK = {"": ((7, 10, 17), (32, 78, 108), (12, 32, 58), (70, 130, 180), (216, 240, 255)), "Thetis": ((0, 0, 0), (0, 0, 128), (0, 0, 128), (110, 110, 190), (255, 255, 255))}
+# of the spectrum: background, fill at the top and at the bottom; lines: live, average, peaks and grid; numbers of the levels and of the frequencies, and what is behind them
+Ink = collections.namedtuple("Ink", "back top bottom live line peak grid level mark axis")
+INK = {"": Ink((7, 10, 17), (32, 78, 108), (12, 32, 58), (70, 130, 180, 110), (216, 240, 255), (220, 160, 60, 130), (120, 160, 210, 38), (127, 142, 166), (169, 184, 207), (14, 20, 32)),
+       "Thetis": Ink((0, 0, 0), (28, 86, 57), (28, 86, 57), (60, 170, 80, 90), (44, 222, 44), (150, 150, 150, 150), (255, 255, 255, 48), (238, 238, 60), (238, 238, 60), (0, 0, 0))}
 def palette(name):
     k = {"Blue": [(0, "#000008"), (.2, "#001a60"), (.4, "#0060c0"), (.58, "#20c0d0"), (.75, "#f0e060"), (.9, "#f05020"), (1, "#ffffff")],
          "Fire": [(0, "#000000"), (.3, "#500060"), (.55, "#c02040"), (.8, "#ffa020"), (1, "#ffffe0")],
@@ -209,28 +211,28 @@ class View(QWidget):
         lo, hi = -self.level - 8, self.gain - self.level + 15; y = lambda v: sh - (v - lo) / (hi - lo) * sh; small = QFont("monospace"); small.setPixelSize(11)
         step = next(s for e in range(1, 7) for s in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if s / self.width_hz * w > 95); f0 = int(self.fa // step + 1); marks = [(int(self.f_to_x(k * step)), k * step) for k in range(f0, int((self.fa + self.width_hz) // step) + 1)]
         dbs = [(int(y(db)), db) for db in range(int(lo // 10 + 1) * 10, int(hi), 10)]; 
-        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); k = np.linspace(0, 1, sh)[:, None]; c = (np.array(self.ink[1]) * (1 - k) + np.array(self.ink[2]) * k).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
-        r, g, b = self.ink[0]; self.back.fill(0xFF000000 | r << 16 | g << 8 | b)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
+        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); k = np.linspace(0, 1, sh)[:, None]; c = (np.array(self.ink.top) * (1 - k) + np.array(self.ink.bottom) * k).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
+        r, g, b = self.ink.back; self.back.fill(0xFF000000 | r << 16 | g << 8 | b)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
         if self.avg is not None and self.show_avg: soft = np.convolve(np.pad(self.avg, 1, "edge"), (.25, .5, .25), "valid"); np.copyto(self.back, self.fill, where=self.rows >= np.clip(y(soft), 0, sh).astype(np.int16))
-        p.drawImage(QRect(0, 0, w, sh), QImage(self.back.data, W, sh, W * 4, QImage.Format_RGB32)); p.setPen(QColor(120, 160, 210, 38))
+        p.drawImage(QRect(0, 0, w, sh), QImage(self.back.data, W, sh, W * 4, QImage.Format_RGB32)); p.setPen(QColor(*self.ink.grid))
         for a, _ in dbs: p.drawLine(0, a, w, a)
         for a, _ in marks: p.drawLine(a, 0, a, sh)
-        if self.avg is not None:                                                    # live, faint; average, filled; peaks, amber
+        if self.avg is not None:                                                    # live, faint; average, filled; peaks
             def line(v):
                 q = QPolygonF(); q.resize(W); a = np.frombuffer(shiboken6.VoidPtr(shiboken6.getCppPointer(q.data())[0], W * 16, True), np.float64).reshape(W, 2); a[:, 0] = np.arange(W) / d; a[:, 1] = np.clip(y(v), 0, sh + 2); return q
             p.setRenderHint(QPainter.Antialiasing)
-            if self.live is not None: p.setPen(QColor(*self.ink[3], 110) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
-            if self.show_peak: p.setPen(QColor(220, 160, 60, 130)); p.drawPolyline(line(self.peak))
-            if self.show_avg: p.setPen(QColor(*self.ink[4])); p.drawPolyline(line(soft))
+            if self.live is not None: p.setPen(QColor(*self.ink.live) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
+            if self.show_peak: p.setPen(QColor(*self.ink.peak)); p.drawPolyline(line(self.peak))
+            if self.show_avg: p.setPen(QColor(*self.ink.line)); p.drawPolyline(line(soft))
             p.setRenderHint(QPainter.Antialiasing, False)
         fr = self.frame; p.setFont(small)
         if fr:                                                                      # what the radio is not receiving
             a, b = (int(self.f_to_x(f)) for f in self.win.reach())
             for l, r in ((0, min(a, w)), (max(b, 0), w)):
                 if r - l > 1: p.fillRect(l, 0, r - l, sh, QColor(14, 20, 32, 120))
-        for a, db in dbs: p.fillRect(0, a - 14, 44, 13, QColor(7, 10, 17, 225)); p.setPen(QColor("#7f8ea6")); p.drawText(4, a - 3, "%+d dB" % db)
-        p.fillRect(0, sh, w, AXIS, QColor("#0e1420")); p.setPen(QColor("#26334a")); p.drawLine(0, sh, w, sh); p.drawLine(0, y0 - 1, w, y0 - 1)
-        for a, f in marks: p.setPen(QColor("#3f5270")); p.drawLine(a, sh, a, sh + 4); p.setPen(QColor("#a9b8cf")); p.drawText(QRect(a - 60, sh + 4, 120, AXIS - 5), Qt.AlignCenter, ("%.3f" if step >= 1000 else "%.5f" if step < 100 else "%.4f") % (f / 1e6))
+        for a, db in dbs: p.fillRect(0, a - 14, 44, 13, QColor(*self.ink.back, 225)); p.setPen(QColor(*self.ink.level)); p.drawText(4, a - 3, "%+d dB" % db)
+        p.fillRect(0, sh, w, AXIS, QColor(*self.ink.axis)); p.setPen(QColor("#26334a")); p.drawLine(0, sh, w, sh); p.drawLine(0, y0 - 1, w, y0 - 1)
+        for a, f in marks: p.setPen(QColor("#3f5270")); p.drawLine(a, sh, a, sh + 4); p.setPen(QColor(*self.ink.mark)); p.drawText(QRect(a - 60, sh + 4, 120, AXIS - 5), Qt.AlignCenter, ("%.3f" if step >= 1000 else "%.5f" if step < 100 else "%.4f") % (f / 1e6))
         for i in range(100, int(H / d) - 20, 100):                                  # how long ago
             n = int(i * d) // self.per_row
             if n < len(self.hist): a = time.monotonic() - self.hist[-1 - n].t; p.setPen(QColor(200, 212, 230, 130)); p.drawText(QRect(w - 70, y0 + i - 7, 64, 14), Qt.AlignRight | Qt.AlignVCenter, "-%.0f s" % a if a < 100 else "-%d:%02d" % (a // 60, a % 60)); p.drawLine(w - 4, y0 + i, w, y0 + i)

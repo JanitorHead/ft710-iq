@@ -30,7 +30,7 @@ for iq in (False, True):
         expect[width] = r.span; shot(w, "%s_%dk" % ("iq" if iq else "yaesu", width / 1000))
     print("high resolution:" if iq else "Yaesu's trace:", "52 views covered, in %.2f s (median), %.2f at most; span chosen" % (sorted(slow)[26], max(slow)), {a // 1000: b // 1000 for a, b in expect.items()})
     assert all(b == (a if a in V.SPANS else next(s for s in V.SPANS if 2 * w.half(s) >= a * .999)) for a, b in expect.items())
-    r.got.clear(); w.v.set_view(7141900, 60000); wait(w, lambda: covered(w)); r.got.clear(); w.v.set_view(7142100, 58000); QTest.qWait(500); assert not r.got, r.got      # what is already received costs no commands
+    r.got.clear(); w.v.set_view(7141900, 60000); wait(w, lambda: covered(w)); r.got.clear(); w.v.set_view(7142100, 58000); QTest.qWait(500); assert not [c for c in r.got if c[:4] != "SPSW"], r.got      # what is already received costs no commands; the register of the span before may still be on its way
     w.v.set_view(7141900, 200000); wait(w, lambda: covered(w)); QTest.qWait(300); r.got.clear(); f0 = 7142600; wheel(w, f0, 14); x = w.v.f_to_x(f0); wait(w, lambda: covered(w)); n = [c for c in r.got if c[:5] == "FD002"]; assert len(n) <= 3 and abs(w.v.x_to_f(x) - f0) < 2, (n, x); assert w.v.width_hz == 1000; wheel(w, f0, -14); assert w.v.width_hz == 1000000; wait(w, lambda: covered(w)); print("  wheel: 14 notches, %d moves of the window" % len(n)); 
     w.v.set_view(7141900, 100000); wait(w, lambda: covered(w)); QTest.qWait(300); r.got.clear(); a = QPoint(1500, 500); QTest.mousePress(w.v, Qt.LeftButton, pos=a)      # a long drag of 4 s
     shut = total = 0
