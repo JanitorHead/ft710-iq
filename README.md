@@ -99,6 +99,10 @@ where you want. The radio's own screen does not change.
 | ![FT8](docs/img/viewer_ft8_5.webp)<br>**FT8 on 7.074 MHz**, 5 kHz, 1.6 Hz per point | ![SSB](docs/img/viewer_ssb10.webp)<br>**An SSB QSO on 7.142 MHz**, 10 kHz |
 | ![Broadcast](docs/img/viewer_bc50.webp)<br>**Broadcast stations**, 50 kHz, 77 rows/s | ![1 MHz](docs/img/viewer_w1000.webp)<br>**1 MHz at once**, in bursts |
 
+**Look → Color** changes the whole display. From top to bottom: *Blue*, *Thetis* and *AnanSmart*; there are also *Fire* and *Greys*. Same seconds of 40 m in the three.
+
+![The same signals with three sets of colours](docs/img/viewer_colors.webp)
+
 ## What was achieved
 
 | | Stock | This project | State |
@@ -270,6 +274,7 @@ Where the experiments stand. The open ones may or may not get done here; take an
 - **[Nikolay Kha](https://github.com/Nikolay-Kha/ft710-internals)** published the first tool for the FT-710's update files.
 - **[Project X-Ray](https://github.com/f4pga/prjxray)**, **[Yosys](https://github.com/YosysHQ/yosys)**, **[Verilator](https://github.com/verilator/verilator)** and **[Unicorn](https://www.unicorn-engine.org/)** made it possible without vendor tools.
 - **[wfview](https://wfview.org)** showed how to read the FT4222 of these radios.
+- The colours *Thetis* and *AnanSmart* of the viewer imitate **[Thetis](https://github.com/ramdor/Thetis)** and the **[AnanSmart skin by OE3IDE](https://www.oe3ide.com/oe3ide-anansmart-thetis-skin/)**.
 
 Made with the help of AI (Claude): much of the code, the analysis and these documents. What is marked "on the radio" was measured on a real FT-710.
 

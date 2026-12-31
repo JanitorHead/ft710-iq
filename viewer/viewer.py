@@ -22,7 +22,7 @@ Up to 50 kHz, continuous, 16 bits; 100 kHz, continuous, 8 bits; 200 kHz to 1 MHz
 import argparse, collections, functools, glob, json, os, select, signal, subprocess, sys, termios, threading, time
 import numpy as np, shiboken6, bridge, catport, panel, tci
 from PySide6.QtCore import QPointF, QRect, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QGridLayout, QMainWindow, QMenu, QSlider, QToolBar, QToolButton, QWidget, QWidgetAction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import stream
 
@@ -125,15 +125,18 @@ def to_pixels(v, f0, df, fa, hz, x0, x1):
     return o
 
 
-# of the spectrum: background, fill at the top and at the bottom; lines: live, average, peaks and grid; numbers of the levels and of the frequencies, and what is behind them
-Ink = collections.namedtuple("Ink", "back top bottom live line peak grid level mark axis")
-INK = {"": Ink((7, 10, 17), (32, 78, 108), (12, 32, 58), (70, 130, 180, 110), (216, 240, 255), (220, 160, 60, 130), (120, 160, 210, 38), (127, 142, 166), (169, 184, 207), (14, 20, 32)),
-       "Thetis": Ink((0, 0, 0), (28, 86, 57), (28, 86, 57), (60, 170, 80, 90), (44, 222, 44), (150, 150, 150, 150), (255, 255, 255, 48), (238, 238, 60), (238, 238, 60), (0, 0, 0))}
+# of the spectrum: background; fill and average line, from the bottom (0) to the top (1); live line, peaks and grid; numbers of the levels and of the frequencies, and what is behind them
+Ink = collections.namedtuple("Ink", "back fill line live peak grid level mark axis")
+INK = {"": Ink((7, 10, 17), ((0, (12, 32, 58)), (1, (32, 78, 108))), ((0, (216, 240, 255)),), (70, 130, 180, 110), (220, 160, 60, 130), (120, 160, 210, 38), (127, 142, 166), (169, 184, 207), (14, 20, 32)),
+       "Thetis": Ink((0, 0, 0), ((0, (28, 86, 57)),), ((0, (44, 222, 44)),), (60, 170, 80, 90), (150, 150, 150, 150), (255, 255, 255, 48), (238, 238, 60), (238, 238, 60), (0, 0, 0)),
+       # after the skin of that name for Thetis, by OE3IDE: the colour tells the strength
+       "AnanSmart": Ink((0, 22, 37), ((0, (56, 96, 18)), (.13, (122, 128, 20)), (.34, (142, 88, 30)), (.56, (145, 38, 32))), ((0, (200, 220, 20)), (.13, (246, 240, 24)), (.34, (255, 150, 20)), (.56, (255, 44, 28))), (190, 180, 60, 70), (150, 165, 175, 130), (150, 190, 200, 46), (92, 176, 140), (92, 176, 140), (0, 16, 28))}
 def palette(name):
+    thetis = [(2 / 9, "#0000ff"), (3 / 9, "#00ffff"), (4 / 9, "#00ff00"), (5 / 9, "#ffff00"), (7 / 9, "#ff0000"), (8 / 9, "#ff00ff"), (1, "#bf7fff")]      # its "enhanced" scale
     k = {"Blue": [(0, "#000008"), (.2, "#001a60"), (.4, "#0060c0"), (.58, "#20c0d0"), (.75, "#f0e060"), (.9, "#f05020"), (1, "#ffffff")],
          "Fire": [(0, "#000000"), (.3, "#500060"), (.55, "#c02040"), (.8, "#ffa020"), (1, "#ffffe0")],
          "Greys": [(0, "#000000"), (1, "#ffffff")],
-         "Thetis": [(0, "#000000"), (2 / 9, "#0000ff"), (3 / 9, "#00ffff"), (4 / 9, "#00ff00"), (5 / 9, "#ffff00"), (7 / 9, "#ff0000"), (8 / 9, "#ff00ff"), (1, "#bf7fff")]}[name]      # its "enhanced" scale
+         "Thetis": [(0, "#000000")] + thetis, "AnanSmart": [(0, "#000088")] + thetis}[name]
     c = np.array([[QColor(h).red(), QColor(h).green(), QColor(h).blue()] for _, h in k]); x = np.linspace(0, 1, 256)
     r, g, b = (np.interp(x, [a for a, _ in k], c[:, i]).astype(np.uint32) for i in range(3))
     return 0xFF000000 | r << 16 | g << 8 | b
@@ -211,7 +214,7 @@ class View(QWidget):
         lo, hi = -self.level - 8, self.gain - self.level + 15; y = lambda v: sh - (v - lo) / (hi - lo) * sh; small = QFont("monospace"); small.setPixelSize(11)
         step = next(s for e in range(1, 7) for s in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if s / self.width_hz * w > 95); f0 = int(self.fa // step + 1); marks = [(int(self.f_to_x(k * step)), k * step) for k in range(f0, int((self.fa + self.width_hz) // step) + 1)]
         dbs = [(int(y(db)), db) for db in range(int(lo // 10 + 1) * 10, int(hi), 10)]; 
-        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); k = np.linspace(0, 1, sh)[:, None]; c = (np.array(self.ink.top) * (1 - k) + np.array(self.ink.bottom) * k).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
+        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); at, rgb = zip(*self.ink.fill); c = np.stack([np.interp(np.linspace(1, 0, sh), at, v) for v in zip(*rgb)], 1).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
         r, g, b = self.ink.back; self.back.fill(0xFF000000 | r << 16 | g << 8 | b)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
         if self.avg is not None and self.show_avg: soft = np.convolve(np.pad(self.avg, 1, "edge"), (.25, .5, .25), "valid"); np.copyto(self.back, self.fill, where=self.rows >= np.clip(y(soft), 0, sh).astype(np.int16))
         p.drawImage(QRect(0, 0, w, sh), QImage(self.back.data, W, sh, W * 4, QImage.Format_RGB32)); p.setPen(QColor(*self.ink.grid))
@@ -223,7 +226,7 @@ class View(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
             if self.live is not None: p.setPen(QColor(*self.ink.live) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
             if self.show_peak: p.setPen(QColor(*self.ink.peak)); p.drawPolyline(line(self.peak))
-            if self.show_avg: p.setPen(QColor(*self.ink.line)); p.drawPolyline(line(soft))
+            if self.show_avg: g = QLinearGradient(0, sh, 0, 0); [g.setColorAt(a, QColor(*c)) for a, c in self.ink.line]; p.setPen(QPen(QBrush(g), 1) if len(self.ink.line) > 1 else QColor(*self.ink.line[0][1])); p.drawPolyline(line(soft))
             p.setRenderHint(QPainter.Antialiasing, False)
         fr = self.frame; p.setFont(small)
         if fr:                                                                      # what the radio is not receiving
@@ -324,7 +327,7 @@ class Main(QMainWindow):
         self.hires = button("High resolution", "Receives raw I/Q from the modified FPGA and computes the spectrum here"); self.hires.toggled.connect(self.set_fast); self.last_iq = self.last_live = self.code = 1; self.fixes = self.odd = self.again = 0; self.coded = 0.; self.code = 1
         self.follow = button("Follow dial", "If you turn the dial out of the view, the view goes after it"); self.follow.setChecked(True)
         fine = choice("Detail", ["Normal", "Fine", "Maximum"], "With high resolution: points finer than a pixel. Brings out weak carriers and CW; fast things look more blurred.\nIn any case, the more zoom, the finer"); fine.currentIndexChanged.connect(lambda i: setattr(self.v, "fine", (0, 2, 4)[i]))
-        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys", "Thetis"]); pal.currentTextChanged.connect(lambda n: look(lut=palette(n), ink=INK.get(n, INK[""]), back=None))
+        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys", "Thetis", "AnanSmart"]); pal.currentTextChanged.connect(lambda n: look(lut=palette(n), ink=INK.get(n, INK[""]), back=None))
         speed = choice("Waterfall", ["Automatic", "Medium", "Slow"], "Automatic: up to 120 rows per second, depending on the zoom.\nSlower: each row averages several and weak signals show better"); speed.currentIndexChanged.connect(lambda i: setattr(self.v, "slow", (1, 3, 10)[i]))
         bright = slider("Brightness", -20, 20, 0, lambda x: look(level=x)); contrast = slider("Contrast", 15, 100, 70, lambda x: look(gain=115 - x)); thick = slider("Row height", 1, 6, 1, lambda x: look(per_row=x))
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
