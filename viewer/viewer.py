@@ -601,6 +601,7 @@ class Main(QMainWindow):
             return
         if self.same < 3 and not (key[1:] == self.seen[1:] and abs(fr.freq - self.seen[0]) < 20000): return
         seen, self.seen = self.seen, key
+        if self.stuck and abs(fr.freq - seen[0]) > 100000: self.stuck = False; self.tries = 0; self.view_changed()      # outside the bands the radio refuses some windows: elsewhere it may not
         if self.free():
             if self.ours and fr.scope_mode != 2: self.back = {}; self.ours = False; self.auto.setChecked(False); self.statusBar().showMessage("The scope mode was changed on the radio: no longer moving it. Press Automatic to go on.", 8000); self.log("mode changed on the radio"); return
             where, self.where = self.where, fr.centre
