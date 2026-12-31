@@ -256,6 +256,8 @@ Where the experiments stand. The open ones may or may not get done here; take an
 - [The radio's screen over USB](https://github.com/JanitorHead/ft710-lab/issues/5), without a capture card
 - [500 kHz and 1 MHz without gaps](https://github.com/JanitorHead/ft710-lab/issues/6): send the spectrum, not the samples. The cable itself is nearly full
 - [A finer spectrum on the radio's own screen](https://github.com/JanitorHead/ft710-lab/issues/7): little to gain on 800 pixels
+- [Sound in the viewer, and the last minutes again](https://github.com/JanitorHead/ft710-lab/issues/8): click a signal and hear it, or go back to what went by. Only PC code
+- [Remove power supply noise with the I/Q](https://github.com/JanitorHead/ft710-lab/issues/9): about 3 dB in a prototype, with noise the radio's NB does not remove
 
 ## Documentation
 
