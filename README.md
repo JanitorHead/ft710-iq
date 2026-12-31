@@ -29,7 +29,7 @@ Raw I/Q over the USB cable it already has, its screen and keys from the PC, and 
 > [What to take, and how](#take-the-pieces).
 
 > [!WARNING]
-> **This is a proof of concept, tested on one radio.** The FPGA image has never been used to transmit. An FPGA image that does not start cannot be repaired from
+> **This is a proof of concept, tested on one radio.** It has transmitted on that radio, up to 50 W in CW and 25 W in SSB, but its harmonics have not been measured. An FPGA image that does not start cannot be repaired from
 > the SD card: it needs the radio opened and a JTAG adapter. Read [Flashing and risks](docs/flashing.md) before thinking of trying it.
 > The [viewer](#the-viewer-works-with-a-stock-radio) works with an unmodified radio and none of this applies to it.
 
@@ -247,7 +247,8 @@ Where the experiments stand. The open ones may or may not get done here; take an
 - [x] [The patches](patches/), with [the risks](docs/flashing.md)
 - [x] [The radio in SDR programs](#the-radio-in-sdr-programs), tried with SDR++ and Station Master Pro
 - [ ] [The same with SDR Console, Quisk and others](https://github.com/JanitorHead/ft710-lab/issues/3)
-- [ ] [Transmit test](https://github.com/JanitorHead/ft710-lab/issues/2) into a dummy load
+- [x] Transmitting with FPGA v13 on the radio: CW up to 50 W and SSB up to 25 W, on seven bands from 80 to 10 m
+- [ ] [Harmonics and spurious signals when transmitting](https://github.com/JanitorHead/ft710-lab/issues/2): not measured, it takes a spectrum analyser
 - [ ] [The viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4)
 
 **Ideas to take further.** Each one says what is known, what it would give and what is in the way:

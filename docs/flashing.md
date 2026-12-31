@@ -24,12 +24,13 @@ Without that FPGA there is no reception, scope or transmission. The JTAG way (lo
 - At power-up the FPGA image matches the original on every output pin and every clock, receiving and transmitting, in the simulation of the whole chip.
 - Yaesu's own update sequence was simulated on the modified image, cold and after using the fast link: it erases, writes and verifies Yaesu's blocks correctly. Three blocks of 537 were simulated.
 - **On the radio**, modified images have been replaced by newer ones from the SD card several times (v8 to v13). Going back to Yaesu's own image has been simulated, not done.
+- **It transmits on the radio:** FPGA v13, CW up to 50 W and SSB up to 25 W, on seven bands from 80 to 10 m. Power, SWR and ALC read as usual, and distant receivers saw a clean signal down to about 30 dB below it.
 - The boot code, the bank switching and the updater of the display are byte for byte Yaesu's.
 - The new code does nothing until register `0x2E` turns the stream on.
 
 ## Not tested
 
-- **Transmitting** with the modified FPGA, not even into a dummy load.
+- **Harmonics and spurious signals** when transmitting with the modified FPGA. Nobody has put it on a spectrum analyser.
 - More than ten minutes of continuous streaming at a time.
 - Any other radio, region or firmware version.
 - The JTAG recovery.
@@ -50,7 +51,7 @@ Display 01-93 also works on its own with Yaesu's FPGA, and gives the screen, key
 2. A steady power supply. **Disconnect the antenna and do not touch any control:** with a moving S-meter the update failed at once with `UPDATE ERROR` and nothing written. With the antenna off, it worked.
 3. Tick only the files you are changing. The FPGA and display images of one release go together.
 4. Our files are named `V019x`, above Yaesu's numbers. With both in the folder the radio picks ours, so to go back leave only Yaesu's.
-5. Check reception before anything else. Do not transmit without a dummy load.
+5. Check reception before anything else. Make the first transmission at low power into a dummy load.
 
 ## Key combinations at power-up
 
