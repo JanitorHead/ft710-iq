@@ -24,7 +24,7 @@ Only needed to change the FPGA or the display code. The viewer needs none of it.
 | Relay after somebody else's display image | `tools/venv/bin/python display/build.py --image THEIRS.bin` |
 | Update files, checked with the rules of the radio's updater | `bash make_sfl.sh out/v13/iq.bin` |
 | Patch without a byte of Yaesu's, and back | `python3 patch.py` |
-| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py` |
+| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py`, `test_bridge.py` |
 
 v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-93, `001cf9c6eaac795257ed5f1641c9f0b56b2f7df547f06405f7967c1939968273`.
 

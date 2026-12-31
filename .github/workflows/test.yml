@@ -19,5 +19,6 @@ jobs:
       - run: python viewer/test_window.py
       - run: python viewer/test_auto.py
       - run: python viewer/test_panel.py
+      - run: python viewer/test_bridge.py
       - name: Test bench of the FPGA circuit
         run: bash fpga/bench.sh && OFFS=6 PER=150 bash fpga/bench.sh

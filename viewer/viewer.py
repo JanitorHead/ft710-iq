@@ -20,7 +20,7 @@ what it receives does not cover the view. If the view is as wide as one of the r
 Up to 50 kHz, continuous, 16 bits; 100 kHz, continuous, 8 bits; 200 kHz to 1 MHz, in bursts. If nothing comes in 5 s it turns itself off and says so. Closing the viewer turns it off too.
 """
 import argparse, collections, functools, glob, json, os, select, signal, subprocess, sys, termios, threading, time
-import numpy as np, shiboken6, catport, panel
+import numpy as np, shiboken6, bridge, catport, panel
 from PySide6.QtCore import QPointF, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPolygonF
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QGridLayout, QMainWindow, QMenu, QSlider, QToolBar, QToolButton, QWidget, QWidgetAction
@@ -298,10 +298,10 @@ class Cat:
 
 
 class Main(QMainWindow):
-    order = Signal(object)
+    order = Signal(object); sdr = Signal(object, object)
     def __init__(self, a):
         super().__init__(); self.a = a; self.setWindowTitle("FT-710"); self.q = collections.deque(maxlen=3000); self.v = View(self); self.setCentralWidget(self.v)
-        self.sp = Spectrum(self.v); self.cat = self.sim = self.child = None; self.note = ""; self.click = None; self.paused = False; self.lines = 0; self.count = [0, 0, time.monotonic()]; self.first = True
+        self.sp = Spectrum(self.v); self.cat = self.sim = self.child = None; self.note = ""; self.click = None; self.paused = False; self.lines = 0; self.count = [0, 0, time.monotonic()]; self.first = True; self.wide = self.bridge = None
         self.setStyleSheet(STYLE.replace("ARROW", os.path.join(os.path.dirname(os.path.abspath(__file__)), "arrow.svg"))); self.keep = QSettings("ft710", "viewer") if getattr(a, "settings", False) else None; t = QToolBar(); t.setMovable(False); t.setContextMenuPolicy(Qt.PreventContextMenu); self.addToolBar(t)
         def label(text, name="name"): l = QLabel(text); l.setObjectName(name); t.addWidget(l); return l
         def button(text, tip): b = QCheckBox(text); b.setToolTip(tip); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b); return b
@@ -325,6 +325,7 @@ class Main(QMainWindow):
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
         n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
         self.hand = panel.Hand(self.tell); self.order.connect(self.hand.order); self.panel = None; self.said = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
+        self.share = button("SDR programs", "SDR++, SDR Console and others can use the radio: it appears on the network as a Hermes-Lite 2.\nWhile one is receiving, it decides the window of the radio"); self.share.toggled.connect(self.set_share)
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
         self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
                          "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x)))}
@@ -334,6 +335,8 @@ class Main(QMainWindow):
         if self.keep: self.back, self.moved = json.loads(self.keep.value("give_back", "[{}, {}]"))      # the viewer did not close properly: there are still things to give back
         hint = QLabel("wheel: span  ·  Ctrl+wheel: free zoom  ·  drag: pan  ·  click: tune  ·  double click: back to the dial"); self.statusBar().addPermanentWidget(hint)
         self.stat = QLabel(); self.statusBar().addWidget(self.stat); self.sim = self.cat = Sim(a.iq) if a.sim else None; self.rec = open(a.record, "ab") if a.record else None
+        self.sdr.connect(self.serve)
+        if getattr(a, "bridge", False): self.share.setChecked(True)
         self.port = catport.Port(a.share_cat, self.send, self.order.emit, lambda: self.said) if getattr(a, "share_cat", None) else None
         threading.Thread(target=self.reader, daemon=True).start(); self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(16)
     # ---- input
@@ -342,9 +345,12 @@ class Main(QMainWindow):
         def feed(b):
             nonlocal last
             if self.rec: self.rec.write(b)
+            iq = []
             for u in cut.feed(b):
                 if u[0] != "fpga" and u[1] == last: continue            # the radio repeats the block until it has another
                 last = u[1] if u[0] != "fpga" else last; self.q.append(u)
+                if u[0] == "fpga": iq.append(u[1])
+            if (b := self.bridge) and (fr := self.v.frame): b.put(iq, 0 if fr.tx else fr.centre, round(125e6 / IQ_RATE[fr.span]))
             self.junk = cut.junk
         if self.sim: self.sim.run(feed); return
         if self.a.file:
@@ -371,6 +377,19 @@ class Main(QMainWindow):
         """A message for display/remote.c, through the reader."""
         try: self.child and (self.child.stdin.write(m), self.child.stdin.flush())
         except OSError: pass                                    # the reader is starting again
+    def set_share(self, on):
+        """The bridge for SDR programs (bridge.py)."""
+        if self.bridge: self.bridge.close(); self.bridge = None
+        if on: self.bridge = bridge.Bridge(self.sdr.emit)
+        elif self.wide: self.serve(0, 0)
+    def serve(self, f, width):
+        """An SDR program asks for width Hz around f, or has gone (0). It needs the I/Q and the automatic window."""
+        if f < 0: self.share.setChecked(False); self.statusBar().showMessage("SDR programs: UDP port 1024 is taken, perhaps by another viewer.", 8000); return
+        before, self.wide = self.wide, (f, width) if f else None; self.log("SDR program: %s" % (self.wide,)); fr = self.v.frame
+        if not f: self.view_changed(); return
+        if fr and abs(f - fr.freq) > 500000: self.tune(f)       # another band: the filters in front of the converter follow the dial
+        self.auto.setChecked(True); self.hires.setChecked(True); self.v.set_view(f, min(width, 275000)) if not before or before[1] != width or not self.reach()[0] < self.v.fc < self.reach()[1] else self.view_changed()
+    def aim(self): return (self.wide[0], min(self.wide[1], 275000)) if self.wide else (self.v.fc, self.v.width_hz)      # what the radio has to receive
     def want(self, span):
         """Value of register 0x2E with the best quality that fits each span."""
         if not self.hires.isChecked(): return 1
@@ -403,7 +422,7 @@ class Main(QMainWindow):
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         if on and fr and self.same > 1 and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))      # not on a single status: it may be damaged
     def closeEvent(self, e):
-        self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close()
+        self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close(); self.bridge and self.bridge.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))
         if self.hires.isChecked(): self.code = 1; self.go(1, self.soon)
         self.restore()
@@ -471,7 +490,7 @@ class Main(QMainWindow):
         """From where to where there is data with span s, or with the current one."""
         fr = self.v.frame; s = s or fr.span; c = fr.start(s) + s / 2; return c - self.half(s), c + self.half(s)
     def free(self): return bool(self.auto.isChecked() and self.cat and not self.stuck)
-    def limits(self): return None if self.free() or not self.v.frame else self.reach()
+    def limits(self): return None if self.free() and not self.wide or not self.v.frame else self.reach()
     def pick(self, width):
         """If width is one of the radio's spans, that one; otherwise the smallest that covers it."""
         return int(width) if width in SPANS else next((s for s in SPANS if 2 * self.half(s) >= width * .999), SPANS[-1])
@@ -481,7 +500,7 @@ class Main(QMainWindow):
     def rest(self): self.lead = 0; self.view_changed()
     def short(self):
         """Is the view outside what is received? While dragging, already when it comes near the edge."""
-        a, b = self.reach(); w = self.v.width_hz; lo, hi = self.v.fc - w / 2, self.v.fc + w / 2; m = max(b - a - w, 0) / 8; tol = .004 * w + 20
+        a, b = self.reach(); fc, w = self.aim(); lo, hi = fc - w / 2, fc + w / 2; m = max(b - a - w, 0) / 8; tol = .004 * w + 20
         return lo < a - tol + (m if self.lead < 0 else 0) or hi > b + tol - (m if self.lead > 0 else 0)
     def view_changed(self):
         """If part of the band is missing, the command goes out now; if it is only to sharpen, when the view stops moving."""
@@ -492,9 +511,9 @@ class Main(QMainWindow):
         fr = self.v.frame; now = time.monotonic()
         if self.first or not self.free() or fr.tx: return
         if self.goal: self.zoomed.start(30); return                                    # it has not done the previous one yet
-        w = self.v.width_hz; s = self.pick(w if self.hires.isChecked() or not self.lead else w * 1.3)      # Yaesu's trace ends where the view does: while dragging, one span more
-        if (s == fr.span or self.lead and fr.span > s) and not self.short() and (s != w or self.lead or abs(fr.centre - self.v.fc) <= 30): return      # at rest, the same window as the radio
-        start = max(int(round((self.v.fc + self.lead * .7 * (self.half(s) - w / 2)) / 10) * 10 - s // 2), 30010)
+        fc, w = self.aim(); s = self.pick(w if self.hires.isChecked() or not self.lead else w * 1.3)      # Yaesu's trace ends where the view does: while dragging, one span more
+        if (s == fr.span or self.lead and fr.span > s) and not self.short() and (s != w or self.lead or abs(fr.centre - fc) <= 30): return      # at rest, the same window as the radio
+        start = max(int(round((fc + self.lead * .7 * (self.half(s) - w / 2)) / 10) * 10 - s // 2), 30010)
         if fr.scope_mode == 2 and fr.span == s and abs(fr.first - start) <= 30: return      # there already: nothing better to ask for
         old = self.cat.ask("FD002;"); mode = None if self.ours else self.cat.ask("SS06;")      # each band has its own FIX start: always ask for it before changing it
         if not old or not self.ours and not mode: self.give_up("The radio does not answer: leaving it as it is."); return
@@ -614,7 +633,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--file"); p.add_argument("--bytes", type=float, default=843750, help="speed of --file, bytes/s"); p.add_argument("--sim", action="store_true"); p.add_argument("--iq", action="store_true"); p.add_argument("--cat"); p.add_argument("--view-only", action="store_true"); p.add_argument("--record")
     p.add_argument("--counts-per-db", type=float, default=COUNTS_PER_DB)
-    p.add_argument("--share-cat", nargs="?", const="~/.cache/ft710-cat", metavar="PATH", help="CAT port for other programs, with new commands for the screen and the keys (see catport.py); without PATH, ~/.cache/ft710-cat"); p.add_argument("--reader", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader.py"), help=argparse.SUPPRESS); p.add_argument("--lib", default="", help="path of libft4222.so")
+    p.add_argument("--share-cat", nargs="?", const="~/.cache/ft710-cat", metavar="PATH", help="CAT port for other programs, with new commands for the screen and the keys (see catport.py); without PATH, ~/.cache/ft710-cat"); p.add_argument("--bridge", action="store_true", help="start with the bridge for SDR programs on (see bridge.py)"); p.add_argument("--reader", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reader.py"), help=argparse.SUPPRESS); p.add_argument("--lib", default="", help="path of libft4222.so")
     a = p.parse_args(); a.settings = True; sys.setswitchinterval(.001); COUNTS_PER_DB = a.counts_per_db; signal.signal(signal.SIGINT, signal.SIG_DFL); app = QApplication(sys.argv[:1]); app.setDesktopFileName("ft710-viewer"); m = Main(a); m.resize(1600, 900); g = m.keep.value("window"); g and m.restoreGeometry(g); m.show(); sys.exit(app.exec())
 
 

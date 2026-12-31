@@ -18,6 +18,7 @@ Raw I/Q over the USB cable it already has, its screen and keys from the PC, and 
 | Experiment | What you get | Needs |
 |---|---|---|
 | [Raw I/Q from the receiver](#what-it-looks-like) | the samples behind the scope, without gaps up to a 200 kHz span | modified FPGA and display |
+| [The radio in SDR programs](#the-radio-in-sdr-programs) | SDR++ and others receive 192 kHz of it, as if it were a Hermes-Lite 2 | the above |
 | [Screen, keys and knobs from the PC](#everything-yaesus-cat-leaves-out) | what CAT cannot reach, with the mouse or with new commands | modified display |
 | [A viewer for the scope](#the-viewer-works-with-a-stock-radio) | the radio's spectrum on a big screen, click to tune | any FT-710 |
 | [The way it was done](docs/how-it-works.md) | the signal path, the FPGA rebuilt with open tools, a boot emulator, the update files | nothing |
@@ -191,6 +192,28 @@ If the PC goes silent with a finger or a key down, the radio lets go by itself.
 Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FIRMWARE UPDATE menu line (this last part, only tested in simulation).
 The screen can still start a voice or CW memory, and that transmits.
 
+## The radio in SDR programs
+
+![SDR++ receiving 192 kHz of the 40 m band from the FT-710 and recording a station](docs/img/sdrpp.webp)
+
+*SDR++, untouched, receiving from the FT-710 at night on 40 m.*
+
+Tick **SDR programs** in the viewer (or start it with `--bridge`) and the radio appears on the network as a **Hermes-Lite 2**, which many programs already know. Listen to any signal in 192 kHz without moving the
+dial, record the band, or decode several signals at once with up to four receivers.
+
+| Program | What to choose | State |
+|---|---|---|
+| [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) | source *Hermes*, 192 kHz, Refresh | on the radio: 15 s of audio recorded without a gap |
+| SDR Console | *Hermes-Lite 2* | not tried yet |
+| Station Master Pro | rig *HPSDR P1* | not tried yet |
+| Quisk, SparkSDR, piHPSDR and others for openHPSDR protocol 1 | *Hermes-Lite 2* | not tried yet |
+
+- Needs the modified FPGA and display. Pick 192 kHz at most: at 384 the edges are empty.
+- **It only receives.** Whatever the program sends to transmit is thrown away.
+- While a program is receiving, it decides the window of the radio's scope. If it asks for a frequency more than 500 kHz away, the dial goes there too, because the radio's input filters follow the dial.
+- From another computer, open UDP port 1024 in the firewall of the PC next to the radio, only for your own network: anybody who reaches it can move the scope and the dial.
+- One program at a time. The gain slider of the program works.
+
 ## Take the pieces
 
 This is what the repository is for. Each piece stands on its own, and the MIT licence lets you use, change and sell it. **All it asks for is credit:** keep the copyright notice in what you copy,
@@ -200,6 +223,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 |---|---|
 | A PC program that already shows the FT-710 scope | [Stream format](docs/stream-format.md): how to turn it on and decode it. [`viewer/stream.py`](viewer/stream.py) is a reference decoder of about 100 lines |
 | Custom display firmware | [Merging with other firmware](docs/how-it-works.md#merging-with-other-firmware): `build.py --image` adds the relay after your image, and stops if both want the same hook |
+| Something that feeds I/Q to SDR programs | [`viewer/bridge.py`](viewer/bridge.py): a Hermes-Lite 2 in 150 lines, for any source of samples |
 | A remote panel | [`display/remote.c`](display/remote.c), [`viewer/remote.py`](viewer/remote.py) and [`viewer/catport.py`](viewer/catport.py): touch, keys and knobs from the PC, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
 | Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |
@@ -210,7 +234,8 @@ Where the experiments stand. The open ones may or may not get done here; take an
 
 - [x] FPGA v13 and display 01-93 on the radio: 200 kHz continuous, recovery from lost bytes, the panel from the PC
 - [x] [The patches](patches/), with [the risks](docs/flashing.md)
-- [ ] [A bridge to the usual SDR programs](https://github.com/JanitorHead/ft710-lab/issues/3): listen, decode and record the whole 200 kHz. Next here
+- [x] [The radio in SDR programs](#the-radio-in-sdr-programs), tried with SDR++
+- [ ] [The same with SDR Console, Station Master Pro and others](https://github.com/JanitorHead/ft710-lab/issues/3)
 - [ ] [Transmit test](https://github.com/JanitorHead/ft710-lab/issues/2) into a dummy load
 - [ ] [The viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4)
 
