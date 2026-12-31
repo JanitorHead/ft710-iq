@@ -11,6 +11,8 @@ from fractions import Fraction
 import numpy as np, stream
 RATES = (48000, 96000, 192000, 384000); PORT = 1024; MAC = bytes((2, 0xF7, 0x10, 0, 0, 1)); VERSION = 74; RECEIVERS = 4; BLOCK = 5000; LAP = 1250      # every rate of the radio and of the programs is a whole number of 625ths of the other
 
+GONE = (errno.ECONNREFUSED, errno.ECONNRESET)          # nobody listens there any more
+
 class Resampler:
     """From fs to rate, both exact, without losing the phase between calls: overlapping blocks of 5,000 samples through an FFT, cut or padded there. Kaiser window, 90 dB, flat to 0.49 of the slower one."""
     def __init__(self, fs, rate):
@@ -34,7 +36,7 @@ class Hermes:
     def __init__(self, wish, port=PORT):
         """wish(frequency, rate): a program wants that, or wish(0, 0): it has gone."""
         self.wish = wish; self.sock = s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
-        if hasattr(socket, "IP_RECVERR"): s.setsockopt(socket.IPPROTO_IP, socket.IP_RECVERR, 1)      # so that we know when a program closes without saying so
+        if sys.platform == "linux": s.setsockopt(socket.IPPROTO_IP, 11, 1)      # IP_RECVERR, which socket names only since Python 3.14: so that we know when a program closes without saying so
         s.bind(("", port)); s.settimeout(.5); self.client = None; self.alive = True; self.reset(); self.q = collections.deque(maxlen=2000); self.new = threading.Event(); self.lock = threading.Lock()
         for f in (self.listen, self.work): threading.Thread(target=f, daemon=True).start()
     def reset(self): self.rate = 48000; self.n = 1; self.duplex = False; self.watchdog = True; self.rx = [Receiver() for _ in range(RECEIVERS)]; self.out = np.empty((RECEIVERS, 0), np.complex64); self.seq = self.turn = 0; self.answers = collections.deque(maxlen=32); self.asked = None; self.gain = 20
@@ -45,7 +47,7 @@ class Hermes:
             except socket.timeout: b = b""
             except OSError as e:
                 if not self.alive: return
-                if e.errno == errno.ECONNREFUSED: self.stop()
+                if e.errno in GONE: self.stop()
                 time.sleep(.01); continue
             if self.client and self.watchdog and time.monotonic() - self.last > 5: self.stop()      # it has died
             if len(b) < 4 or b[:2] != b"\xEF\xFE": continue
@@ -108,7 +110,7 @@ class Hermes:
             self.seq = self.seq + 1 & 0xFFFFFFFF
             try: self.sock.sendto(p, self.client)
             except OSError as e:
-                if e.errno == errno.ECONNREFUSED: self.watchdog = True; self.last = 0      # listen() closes it
+                if e.errno in GONE: self.watchdog = True; self.last = 0      # listen() closes it
                 return
     def status(self):
         if self.answers: a, v = self.answers.popleft(); return struct.pack(">BI", 128 | a << 1, v)
