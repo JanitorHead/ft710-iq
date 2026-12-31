@@ -20,7 +20,7 @@ what it receives does not cover the view. If the view is as wide as one of the r
 Up to 50 kHz, continuous, 16 bits; 100 kHz, continuous, 8 bits; 200 kHz to 1 MHz, in bursts. If nothing comes in 5 s it turns itself off and says so. Closing the viewer turns it off too.
 """
 import argparse, collections, functools, glob, json, os, select, signal, subprocess, sys, termios, threading, time
-import numpy as np, shiboken6, bridge, catport, panel
+import numpy as np, shiboken6, bridge, catport, panel, tci
 from PySide6.QtCore import QPointF, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPolygonF
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QGridLayout, QMainWindow, QMenu, QSlider, QToolBar, QToolButton, QWidget, QWidgetAction
@@ -298,7 +298,7 @@ class Cat:
 
 
 class Main(QMainWindow):
-    order = Signal(object); sdr = Signal(object, object)
+    order = Signal(object); sdr = Signal(object, object, object); heard = Signal(object)
     def __init__(self, a):
         super().__init__(); self.a = a; self.setWindowTitle("FT-710"); self.q = collections.deque(maxlen=3000); self.v = View(self); self.setCentralWidget(self.v)
         self.sp = Spectrum(self.v); self.cat = self.sim = self.child = None; self.note = ""; self.click = None; self.paused = False; self.lines = 0; self.count = [0, 0, time.monotonic()]; self.first = True; self.wide = self.bridge = None
@@ -326,9 +326,11 @@ class Main(QMainWindow):
         n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
         self.hand = panel.Hand(self.tell); self.order.connect(self.hand.order); self.panel = None; self.said = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
         self.share = button("SDR programs", "SDR++, SDR Console and others can use the radio: it appears on the network as a Hermes-Lite 2.\nWhile one is receiving, it decides the window of the radio"); self.share.toggled.connect(self.set_share)
+        self.link = button("Link dial", "When you tune in the SDR program, the radio's dial goes there too.\nAnd the other way round if the program has a TCI server on this computer (Station Master Pro, Thetis...).\nNever while transmitting"); self.link.setChecked(True); self.link.toggled.connect(self.set_link); self.tci = tci.Tci(self.heard.emit); self.heard.connect(self.hear_dial); self.tied = False; self.told = {}; self.near = 0; self.program = 0; self.turned = (0, 0.)      # program: where its dial is; turned: the last frequency sent to the radio, and when; tied: there is TCI; told: frequencies sent to the program, and when
+        self.turning = QTimer(self); self.turning.setSingleShot(True); self.turning.timeout.connect(lambda: self.turn(self.program))
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
         self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
-                         "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x)))}
+                         "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x))), "link": (lambda: int(self.link.isChecked()), lambda x: self.link.setChecked(bool(x)))}
         for n, (_, put) in self.settings.items():
             if self.keep and self.keep.contains(n): put(int(self.keep.value(n)))
         self.wish = bool(self.keep and int(self.keep.value("high", 0)))      # high resolution was on the last time
@@ -381,14 +383,40 @@ class Main(QMainWindow):
         """The bridge for SDR programs (bridge.py)."""
         if self.bridge: self.bridge.close(); self.bridge = None
         if on: self.bridge = bridge.Bridge(self.sdr.emit)
-        elif self.wide: self.serve(0, 0)
-    def serve(self, f, width):
-        """An SDR program asks for width Hz around f, or has gone (0). It needs the I/Q and the automatic window."""
+        elif self.wide: self.serve(0, 0, 0)
+    def serve(self, f, width, dial):
+        """An SDR program, tuned to dial, asks for width Hz around f, or has gone (0). It needs the I/Q and the automatic window."""
         if f < 0: self.share.setChecked(False); self.statusBar().showMessage("SDR programs: UDP port 1024 is taken, perhaps by another viewer.", 8000); return
         before, self.wide = self.wide, (f, width) if f else None; self.log("SDR program: %s" % (self.wide,)); fr = self.v.frame
-        if not f: self.view_changed(); return
-        if fr and abs(f - fr.freq) > 500000: self.tune(f)       # another band: the filters in front of the converter follow the dial
+        if not before or not f: self.set_link(self.link.isChecked(), False)
+        if not f: self.program = 0; self.turning.stop(); self.view_changed(); return
+        was = self.program
+        if not self.tied: self.program = dial
+        if self.tied: pass                                      # it says itself where its dial is
+        elif was and dial != was and self.link.isChecked():
+            if not self.turning.isActive(): self.turning.start(40)      # a turn of the wheel is many small steps
+        elif fr and not self.turning.isActive() and abs(f - (self.turned[0] if time.monotonic() - self.turned[1] < 1 else fr.freq)) > 500000: self.turn(f)      # another band: the filters in front of the converter follow the dial
+        if before and before[1] == width and before[0] == f: return
         self.auto.setChecked(True); self.hires.setChecked(True); self.v.set_view(f, min(width, 275000)) if not before or before[1] != width or not self.reach()[0] < self.v.fc < self.reach()[1] else self.view_changed()
+    def set_link(self, on, now=True):
+        self.tci.enable(bool(on and self.wide))
+        if on and now and self.program and not self.tied: self.turn(self.program)
+    def hear_dial(self, f):
+        """From the program, by TCI. On connecting it goes to where the radio is; from then on, whichever moves takes the other along."""
+        if f <= 0:
+            self.tied = f == 0 and bool(self.wide); self.told = {}; self.log("TCI: %s" % ("connected" if self.tied else "closed"))
+            if self.tied and self.v.frame: self.program = 0; self.turned = (0, 0.); self.tell_dial(self.v.frame.freq)
+        elif self.tied and time.monotonic() - self.told.get(f, -9) > 3 and abs(f - self.program) > 5:      # not the echo of what it was told, which may come late
+            self.program = f
+            if not self.turning.isActive(): self.turning.start(40)
+    def tell_dial(self, f):
+        """The radio is at f: the program goes there too, unless it is the radio that has not yet arrived where the program sent it."""
+        now = time.monotonic()
+        if not self.tied or abs(f - self.program) <= 5 or self.turning.isActive() or now - self.turned[1] < .5 or now - max(self.told.values(), default=0) < .08: return
+        self.told = {k: t for k, t in self.told.items() if now - t < 3}; self.told[f] = now; self.program = f; self.tci.tune(f)
+    def turn(self, f):
+        """The radio's dial, moved by an SDR program."""
+        if self.v.frame and not self.v.frame.tx and 30000 <= f <= 75000000: self.turned = (f, time.monotonic()); self.tune(f)
     def aim(self): return (self.wide[0], min(self.wide[1], 275000)) if self.wide else (self.v.fc, self.v.width_hz)      # what the radio has to receive
     def want(self, span):
         """Value of register 0x2E with the best quality that fits each span."""
@@ -422,7 +450,7 @@ class Main(QMainWindow):
             self.log("no I/Q: turning it off"); self.hires.setChecked(False); self.statusBar().showMessage("No I/Q: the radio does not have the modified firmware, or it has restarted. Back to Yaesu's trace.", 8000)
         if on and fr and self.same > 1 and self.cat and self.want(fr.span) != self.code: self.set_code(self.want(fr.span))      # not on a single status: it may be damaged
     def closeEvent(self, e):
-        self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close(); self.bridge and self.bridge.close()
+        self.timer.stop(); self.panel and self.panel.close(); self.hand.let_go(); self.port and self.port.close(); self.tci.close(); self.bridge and self.bridge.close()
         if self.keep: [self.keep.setValue(n, get()) for n, (get, _) in self.settings.items()]; self.keep.setValue("window", self.saveGeometry()); self.keep.setValue("high", int(self.hires.isChecked()))
         if self.hires.isChecked(): self.code = 1; self.go(1, self.soon)
         self.restore()
@@ -531,6 +559,8 @@ class Main(QMainWindow):
         now = time.monotonic(); key = (fr.freq, fr.span, fr.scope_mode)
         if fr.tx: return                                        # on transmit the scope changes by itself
         self.same = self.same + 1 if key == self.key else 1; self.key = key
+        if self.same > 1 or abs(fr.freq - self.near) < 20000: self.tell_dial(fr.freq)
+        self.near = fr.freq
         if self.first:
             if self.same < 2: return
             self.first = False; self.seen = key; self.where = fr.centre; self.v.set_view(fr.centre, fr.span)

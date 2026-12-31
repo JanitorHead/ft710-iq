@@ -213,7 +213,7 @@ dial, record the band, or decode several signals at once with up to four receive
 *Station Master Pro on the same radio. It asks for 384 kHz, so the edges are empty.*
 
 - **Station Master Pro** ignores 127.0.0.1: on the same PC, give it the PC's address on the network (192.168.x.x). Remove the FT-710 from its list of rigs, and the serial ports of the radio from *3rd Party Apps CAT*: the viewer needs them. Open the viewer first.
-- Tuning in the program does not move the dial of the radio, unless it goes more than 500 kHz away.
+- **Link dial** (on at first): tune in the program and the radio goes there. If the program has a [TCI](https://github.com/ExpertSDR3/TCI) server on the same computer, as Station Master Pro and Thetis do, it also works the other way round: turn the knob of the radio and the program follows. Without TCI the radio follows what the program gives as its transmit frequency; in SDR++ that is the middle of its window. Only the frequency, not the mode. Tried with Station Master Pro.
 - Needs the modified FPGA and display. Pick 192 kHz at most: at 384 the edges are empty.
 - **It only receives.** Whatever the program sends to transmit is thrown away.
 - While a program is receiving, it decides the window of the radio's scope. If it asks for a frequency more than 500 kHz away, the dial goes there too, because the radio's input filters follow the dial.
@@ -230,6 +230,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 | A PC program that already shows the FT-710 scope | [Stream format](docs/stream-format.md): how to turn it on and decode it. [`viewer/stream.py`](viewer/stream.py) is a reference decoder of about 100 lines |
 | Custom display firmware | [Merging with other firmware](docs/how-it-works.md#merging-with-other-firmware): `build.py --image` adds the relay after your image, and stops if both want the same hook |
 | Something that feeds I/Q to SDR programs | [`viewer/bridge.py`](viewer/bridge.py): a Hermes-Lite 2 in 150 lines, for any source of samples |
+| The dial of a program with TCI | [`viewer/tci.py`](viewer/tci.py): a client in 70 lines, no libraries |
 | A remote panel | [`display/remote.c`](display/remote.c), [`viewer/remote.py`](viewer/remote.py) and [`viewer/catport.py`](viewer/catport.py): touch, keys and knobs from the PC, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
 | Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |

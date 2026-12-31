@@ -34,12 +34,12 @@ class Receiver:
 
 class Hermes:
     def __init__(self, wish, port=PORT):
-        """wish(frequency, rate): a program wants that, or wish(0, 0): it has gone."""
+        """wish(frequency, rate, dial): a program wants that, and is tuned to dial; wish(0, 0, 0): it has gone."""
         self.wish = wish; self.sock = s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
         if sys.platform == "linux": s.setsockopt(socket.IPPROTO_IP, 11, 1)      # IP_RECVERR, which socket names only since Python 3.14: so that we know when a program closes without saying so
         s.bind(("", port)); s.settimeout(.5); self.client = None; self.alive = True; self.reset(); self.q = collections.deque(maxlen=2000); self.new = threading.Event(); self.lock = threading.Lock()
         for f in (self.listen, self.work): threading.Thread(target=f, daemon=True).start()
-    def reset(self): self.rate = 48000; self.n = 1; self.duplex = False; self.watchdog = True; self.rx = [Receiver() for _ in range(RECEIVERS)]; self.out = np.empty((RECEIVERS, 0), np.complex64); self.seq = self.turn = 0; self.answers = collections.deque(maxlen=32); self.asked = None; self.gain = 20
+    def reset(self): self.rate = 48000; self.n = 1; self.duplex = False; self.watchdog = True; self.dial = 0; self.rx = [Receiver() for _ in range(RECEIVERS)]; self.out = np.empty((RECEIVERS, 0), np.complex64); self.seq = self.turn = 0; self.answers = collections.deque(maxlen=32); self.asked = None; self.gain = 20
     # ---- from the program
     def listen(self):
         while self.alive:
@@ -71,18 +71,20 @@ class Hermes:
             self.duplex = bool(v & 4); rate, n = RATES[v >> 24 & 3], min((v >> 3 & 15) + 1, RECEIVERS)
             if (rate, n) != (self.rate, self.n):
                 with self.lock: self.rate, self.n = rate, n; self.out = np.empty((RECEIVERS, 0), np.complex64)
-        elif a == 1 and not self.duplex and v: self.rx[0].f = v
+        elif a == 1 and v:                                      # where it would transmit: its dial, wherever the receivers are
+            self.dial = v
+            if not self.duplex: self.rx[0].f = v
         elif a == 10: self.gain = (v & 63) - 12 if v & 64 else 20 - (v & 31 if v & 32 else 0)      # dB, as the real one; here it is only a multiplication, before the 24 bits
         elif 2 <= a < 2 + RECEIVERS and v: self.rx[a - 2].f = v
     def tell(self):
         """What the radio should receive: every receiver, if they fit in what it can give; otherwise the first."""
         if not self.client or not self.rx[0].f: return
-        f = [r.f for r in self.rx[:self.n] if r.f]; lo, hi = min(f), max(f); w = self.rate + hi - lo; ask = ((lo + hi) // 2, w) if w <= 275000 else (f[0], self.rate)
+        f = [r.f for r in self.rx[:self.n] if r.f]; lo, hi = min(f), max(f); w = self.rate + hi - lo; ask = ((lo + hi) // 2, w) if w <= 275000 else (f[0], self.rate); ask += (self.dial or f[0],)
         if ask != self.asked: self.asked = ask; self.wish(*ask)
     def stop(self):
         with self.lock: had = self.client; self.client = None; f = [r.f for r in self.rx]; self.reset()
         for r, x in zip(self.rx, f): r.f = x                    # some programs give the frequency once, before starting again
-        if had: self.wish(0, 0)
+        if had: self.wish(0, 0, 0)
     # ---- to the program
     def put(self, frame, now):
         """A frame of the FPGA, and the (centre in Hz, exact samples per second) it was taken with, or None while it transmits."""
@@ -118,12 +120,12 @@ class Hermes:
 
 RECORD = struct.Struct("<qi"); SIZE = RECORD.size + 1700
 class Bridge:
-    """The process, seen from the viewer. wish(frequency, rate) as in Hermes; wish(-1, 0) if it could not start."""
+    """The process, seen from the viewer. wish(frequency, rate, dial) as in Hermes; wish(-1, 0, 0) if it could not start."""
     def __init__(self, wish, port=PORT):
         self.p = subprocess.Popen([sys.executable, os.path.abspath(__file__), str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE); self.wish = wish; self.on = False; self.q = collections.deque(maxlen=200); self.new = threading.Event()
         for f in (self.hear, self.push): threading.Thread(target=f, daemon=True).start()
     def hear(self):
-        for l in self.p.stdout: f, r = map(int, l.split()); self.on = f > 0; self.wish(f, r)
+        for l in self.p.stdout: f, r, d = map(int, l.split()); self.on = f > 0; self.wish(f, r, d)
     def put(self, frames, centre, divisor):
         """Frames of the FPGA; the I/Q is 125 MHz / divisor. centre 0: do not use them (the radio is transmitting)."""
         if self.on and frames: h = RECORD.pack(centre, divisor); self.q.append(b"".join(h + f for f in frames)); self.new.set()
@@ -137,9 +139,9 @@ class Bridge:
     def close(self): self.wish = lambda *_: None; self.p.terminate(); self.p.wait(2)
 
 def main(port):
-    def wish(f, r): print(f, r, flush=True)
+    def wish(*a): print(*a, flush=True)
     try: h = Hermes(wish, port)
-    except OSError as e: print("The bridge for SDR programs cannot use UDP port %d: %s" % (port, e), file=sys.stderr); wish(-1, 0); return
+    except OSError as e: print("The bridge for SDR programs cannot use UDP port %d: %s" % (port, e), file=sys.stderr); wish(-1, 0, 0); return
     while len(b := sys.stdin.buffer.read(SIZE)) == SIZE: c, d = RECORD.unpack_from(b); h.put(b[RECORD.size:], (c, Fraction(125000000, d)) if c else None)
 
 if __name__ == "__main__": main(int(sys.argv[1]) if len(sys.argv) > 1 else PORT)
