@@ -289,7 +289,7 @@ class View(QWidget):
 
 
 class Cat:
-    """CAT port of the radio (38400 8N1). It only writes the frequency (FA), scope span and mode (SS05, SS06), the start of FIX mode (FD002) and the mode of the modified FPGA; it never transmits."""
+    """CAT port of the radio (38400 8N1). It only writes the frequency (FA), the mode (MD0, when an SDR program changes it), scope span and mode (SS05, SS06), the start of FIX mode (FD002) and the mode of the modified FPGA; it never transmits."""
     def __init__(self, path, tap=None):
         """tap(bytes): everything the radio says."""
         self.tap = tap; self.heard = b""; self.new = threading.Event(); self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(self.fd)
@@ -342,7 +342,7 @@ class Main(QMainWindow):
         n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); b = self.strength = QCheckBox("Color by strength  (S)"); b.setToolTip("The spectrum takes the color of the waterfall: the stronger the signal, the hotter"); b.toggled.connect(lambda x: look(by_level=x)); grid.addWidget(b, n + 2, 1); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
         self.hand = panel.Hand(self.tell); self.order.connect(self.hand.order); self.panel = None; self.said = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
         self.share = button("SDR programs", "SDR++, SDR Console and others can use the radio: it appears on the network as a Hermes-Lite 2.\nWhile one is receiving, it decides the window of the radio"); self.share.toggled.connect(self.set_share)
-        self.link = button("Link dial", "When you tune in the SDR program, the radio's dial goes there too.\nAnd the other way round if the program has a TCI server on this computer (Station Master Pro, Thetis...).\nNever while transmitting"); self.link.setChecked(True); self.link.toggled.connect(self.set_link); self.tci = tci.Tci(self.heard.emit); self.heard.connect(self.hear_dial); self.tied = False; self.told = {}; self.near = 0; self.program = 0; self.turned = (0, 0.)      # program: where its dial is; turned: the last frequency sent to the radio, and when; tied: there is TCI; told: frequencies sent to the program, and when
+        self.link = button("Link dial", "When you tune in the SDR program, the radio's dial goes there too.\nAnd the other way round if the program has a TCI server on this computer (Station Master Pro, Thetis...),\nand then the mode goes along as well: LSB, USB, CW...\nNever while transmitting"); self.link.setChecked(True); self.link.toggled.connect(self.set_link); self.tci = tci.Tci(self.heard.emit); self.heard.connect(self.hear_dial); self.tied = False; self.told = {}; self.voice = self.radio = self.mood = ""; self.near = 0; self.program = 0; self.turned = (0, 0.)      # program: where its dial is; turned: the last frequency sent to the radio, and when; tied: there is TCI; told: frequencies sent to the program, and when
         self.turning = QTimer(self); self.turning.setSingleShot(True); self.turning.timeout.connect(lambda: self.turn(self.program))
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
         self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "strength": (lambda: int(self.strength.isChecked()), lambda x: self.strength.setChecked(bool(x))), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
@@ -419,9 +419,10 @@ class Main(QMainWindow):
         if on and now and self.program and not self.tied: self.turn(self.program)
     def hear_dial(self, f):
         """From the program, by TCI. On connecting it goes to where the radio is; from then on, whichever moves takes the other along."""
+        if isinstance(f, str): self.hear_mode(f); return
         if f <= 0:
             self.tied = f == 0 and bool(self.wide); self.told = {}; self.log("TCI: %s" % ("connected" if self.tied else "closed"))
-            if self.tied and self.v.frame: self.program = 0; self.turned = (0, 0.); self.tell_dial(self.v.frame.freq)
+            if self.tied and self.v.frame: self.program = 0; self.turned = (0, 0.); self.tell_dial(self.v.frame.freq); self.voice = self.radio = ""
         elif self.tied and time.monotonic() - self.told.get(f, -9) > 3 and abs(f - self.program) > 5:      # not the echo of what it was told, which may come late
             self.program = f
             if not self.turning.isActive(): self.turning.start(40)
@@ -430,6 +431,14 @@ class Main(QMainWindow):
         now = time.monotonic()
         if not self.tied or abs(f - self.program) <= 5 or self.turning.isActive() or now - self.turned[1] < .5 or now - max(self.told.values(), default=0) < .08: return
         self.told = {k: t for k, t in self.told.items() if now - t < 3}; self.told[f] = now; self.program = f; self.tci.tune(f)
+    def hear_mode(self, m):
+        code, right = tci.MODES[m]; fr = self.v.frame
+        if self.tied and fr and not fr.tx and fr.mode not in right.split() and time.monotonic() - self.told.get(m, -9) > 3: self.told = {k: t for k, t in self.told.items() if not isinstance(k, str)}; self.voice = right; self.send("MD0%s;" % code)
+    def tell_mode(self, m):
+        """The radio is in mode m: the program goes to it, unless it was the program that asked for it. voice: the modes both agree on."""
+        if not self.tied or m == self.radio or m == "?": return
+        self.radio = m
+        if m not in self.voice.split(): self.voice = m; self.told[self.tci.mode(m)] = time.monotonic()
     def turn(self, f):
         """The radio's dial, moved by an SDR program."""
         if self.v.frame and not self.v.frame.tx and 30000 <= f <= 75000000: self.turned = (f, time.monotonic()); self.tune(f)
@@ -576,7 +585,8 @@ class Main(QMainWindow):
         if fr.tx: return                                        # on transmit the scope changes by itself
         self.same = self.same + 1 if key == self.key else 1; self.key = key
         if self.same > 1 or abs(fr.freq - self.near) < 20000: self.tell_dial(fr.freq)
-        self.near = fr.freq
+        if fr.mode == self.mood: self.tell_mode(fr.mode)
+        self.near = fr.freq; self.mood = fr.mode
         if self.first:
             if self.same < 2: return
             self.first = False; self.seen = key; self.where = fr.centre; self.v.set_view(fr.centre, fr.span)
@@ -631,7 +641,7 @@ class Main(QMainWindow):
 class Sim:
     """A make-believe FT-710: a synthetic band, the radio's format and its CAT commands, which it takes as long to obey as the real one."""
     def __init__(self, iq):
-        self.iq, self.freq, self.span = iq, 7141900, 100000; self.mode = 1; self.cursor = 7125000; self.fix = {}; self.todo = []; self.got = []; self.delay = .06; self.deaf = False; self.layout = "7"
+        self.iq, self.freq, self.span = iq, 7141900, 100000; self.mode = 1; self.cursor = 7125000; self.fix = {}; self.todo = []; self.got = []; self.delay = .06; self.deaf = False; self.layout = "7"; self.voice = 9
         self.fc = 0; self.rest = np.zeros(0); self.rng = np.random.default_rng(1); self.t = 0.
         self.sig = [(7000000 + 1000 * o, a, k) for o, a, k in [(10.02, 25, 5), (10.6, 18, 7), (13.4, 30, 3), (21, 14, 9), (40.05, 22, 0), (74.5, 24, 0), (74.9, 18, 0), (75.3, 27, 0), (75.8, 15, 0), (141.9, 20, 0), (142.6, 14, 4), (150.06, 9, 0), (199.3, 12, 0)] + [(200 + 5 * i, 22 + 13 * (i * 7 % 5) / 2, 0) for i in range(3, 50, 2)] + [(520 + 37 * i, 18 + 3 * (i % 4), 0) for i in range(12)]]
     def band(self): return self.freq // 1000000
@@ -647,6 +657,7 @@ class Sim:
             elif c[:4] == "SS06": self.layout = c[4]; self.mode = {"0": 0, "3": 0, "4": 0, "1": 1, "6": 1, "7": 1}.get(c[4], 2)
             elif c[:5] == "FD002": self.fix[self.band()] = int(c[5:])
             elif c[:2] == "FA": self.freq = int(c[2:])
+            elif c[:3] == "MD0": self.voice = "12735D4B8CAF69E".index(c[3])      # in the order of MODES
             self.cursor = self.freq if self.freq < self.cursor else max(self.cursor, self.freq - self.span)      # MAIN, scope_cursor_follow
     def signal(self, n, fs):
         t = self.t + np.arange(n) / fs; c = self.centre(); z = (self.rng.normal(size=n) + 1j * self.rng.normal(size=n)) * 10 ** (-90 / 20) * np.sqrt(fs / 100)
@@ -665,7 +676,7 @@ class Sim:
     def run(self, feed):
         t0 = time.monotonic(); k = 0
         while True:
-            self.obey(); fs = IQ_RATE[self.span]; st = bytearray(151); st[16] = SPANS.index(self.span) | self.mode << 6; st[44] = 9; st[116:120] = st[124:128] = self.freq.to_bytes(4, "big"); st[128:132] = int(self.centre() - self.span // 2).to_bytes(4, "big"); k += 1; st[94] = k & 255
+            self.obey(); fs = IQ_RATE[self.span]; st = bytearray(151); st[16] = SPANS.index(self.span) | self.mode << 6; st[44] = self.voice; st[116:120] = st[124:128] = self.freq.to_bytes(4, "big"); st[128:132] = int(self.centre() - self.span // 2).to_bytes(4, "big"); k += 1; st[94] = k & 255
             if self.iq:
                 b = bytearray(1184); b[4:155] = st; b[160:164] = b"IQ30"; b[-16:] = stream.TAIL; out = bytes(b); wide = self.span <= 100000; per = 376 if wide else 752; dt = 1 / 60
                 if fs > 320000: z = self.signal(5120, fs); out += b"".join(self.frame(z[i:i + per], wide, i + per < 5120) for i in range(0, 5120, per)); self.rest = np.zeros(0)

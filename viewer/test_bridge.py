@@ -62,13 +62,20 @@ import tci, queue; ear = socket.create_server(("127.0.0.1", 0)); said = []; box 
 def program():
     c, _ = ear.accept(); f = c.makefile("rb"); box.put(c)
     while f.readline().strip(): pass
-    say = lambda m: c.sendall(bytes((0x81, len(m))) + m); c.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n"); say(b"vfo:0,0,7100000;"); c.sendall(b"\x82\x03abc"); say(b"READY;"); program.say = say
+    say = lambda m: c.sendall(bytes((0x81, len(m))) + m); c.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n"); say(b"vfo:0,0,7100000;modulation:0,am;"); say(b"modulations_list:LSB,USB,CW,CWR,AM,SAM,FM,DIGL,DIGU;"); c.sendall(b"\x82\x03abc"); say(b"READY;"); program.say = say
     while len(h := f.read(2)) == 2: k = f.read(4); m = bytes(x ^ k[i & 3] for i, x in enumerate(f.read(h[1] & 127))); said.append(m.decode()); threading.Timer(.4, say, (m,)).start()
-threading.Thread(target=program, daemon=True).start(); tci.PORTS = (ear.getsockname()[1],); QTest.qWait(2500); r.obey(); assert w.tied and r.freq == 14100000 and said == ["vfo:0,0,14100000;"], ("the program goes to the radio", said, r.freq)
-program.say(b"vfo:0,0,7049651;"); QTest.qWait(900); r.obey(); assert r.freq == 7049650 and len(said) == 1, ("the radio goes to the program", r.freq, said)
+threading.Thread(target=program, daemon=True).start(); tci.PORTS = (ear.getsockname()[1],); QTest.qWait(2500); r.obey(); assert w.tied and r.freq == 14100000 and r.voice == 9 and said == ["vfo:0,0,14100000;", "modulation:0,digu;"], ("the program goes to the radio", said, r.freq)
+program.say(b"vfo:0,0,7049651;"); QTest.qWait(900); r.obey(); assert r.freq == 7049650 and len(said) == 2, ("the radio goes to the program", r.freq, said)
 for i in range(1, 9): w.send("FA%09d;" % (7049650 + 100 * i)); QTest.qWait(60)                    # the knob of the radio
 QTest.qWait(1200); r.obey(); assert r.freq == 7050450 and said[-1] == "vfo:0,0,7050450;" and len(said) > 2, ("the program goes to the radio, and its late echoes do not pull back", r.freq, said)
-n = len(said); assert dial(7060000) == 7050450 and len(said) == n, "with TCI, what counts is what it says there"; w.link.setChecked(False); QTest.qWait(300); assert not w.tied; w.send("FA007055000;"); QTest.qWait(400); assert len(said) == n; w.link.setChecked(True); box.get().close(); QTest.qWait(300)
+# the mode: the program's reaches the radio and is not sent back; the radio's reaches the program, and its late echoes do not undo a second change
+mode = lambda: V.MODES[r.voice]; n = len(said)
+for word, name in (("lsb", "LSB"), ("usb", "USB"), ("cw", "CW-U"), ("cwr", "CW-L"), ("am", "AM"), ("sam", "AM"), ("fm", "FM"), ("digl", "DATA-L"), ("digu", "DATA-U"), ("wfm", "DATA-U")): program.say(b"modulation:0,%s;" % word.encode()); QTest.qWait(400); r.obey(); assert mode() == name and len(said) == n, (word, mode(), said[n:])
+for k, word in (("2", "usb"), ("3", "cw"), ("7", "cwr"), ("6", "digl")): w.send("MD0%s;" % k); QTest.qWait(250); assert said[-1] == "modulation:0,%s;" % word, (k, said[n:])
+QTest.qWait(1200); r.obey(); assert mode() == "RTTY-L" and len(said) == n + 4, ("late echoes", mode(), said[n:])
+w.send("MD0D;"); QTest.qWait(3500); program.say(b"modulation:0,am;"); QTest.qWait(300); r.obey(); assert mode() == "AM-N" and said[-1] == "modulation:0,am;", "narrow AM is AM for the program: it stays"
+w.v.frame.tx = True; w.hear_mode("lsb"); r.obey(); QTest.qWait(300); r.obey(); assert mode() == "AM-N", "not while transmitting"
+n = len(said); assert dial(7060000) == 7050450 and len(said) == n, "with TCI, what counts is what it says there"; w.link.setChecked(False); QTest.qWait(300); assert not w.tied; w.send("FA007055000;MD01;"); QTest.qWait(400); assert len(said) == n; w.link.setChecked(True); box.get().close(); QTest.qWait(300)
 tci.PORTS = (); w.send("FA014100000;"); p.reg(1, 14100000); QTest.qWait(1200); r.obey(); assert r.freq == 14100000
 n0 = w.bridge.put; w.bridge.put = lambda f, c, d: n0(f, 0, d); QTest.qWait(300); z, lost, speed = p.iq(.8); assert not z.any() and abs(speed - 192000) < 25000, 'silence while the radio transmits, but it goes on'; w.bridge.put = n0
 p.start(False); QTest.qWait(300); p.got.clear(); QTest.qWait(300); assert not p.got and not w.wide; p.start(); p.reg(1, 14100000); QTest.qWait(500); assert p.got; p.on = False; p.s.close(); QTest.qWait(1200); assert not w.bridge.on and not w.wide, "a program that closes without saying so"
