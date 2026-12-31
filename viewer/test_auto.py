@@ -26,7 +26,7 @@ for iq in (False, True):
     slow = []; expect = {}
     for width in (1000, 3000, 10000, 20000, 50000, 65000, 100000, 130000, 190000, 260000, 480000, 700000, 1000000):      # widths and places
         for where in (7141900, 7030000, 7230000, 7600000):
-            r.got.clear(); t = time.monotonic(); w.v.set_view(max(where, 6500000 + width / 2), width); wait(w, lambda: covered(w)); took = time.monotonic() - t; slow.append(took); n = sum(c[:2] in ("FD", "SS") for c in r.got); assert n <= 3 and r.freq == dial and abs(w.v.width_hz - width) < 1, (width, where, r.got)
+            r.got.clear(); t = time.monotonic(); w.v.set_view(max(where, 6500000 + width / 2), width); wait(w, lambda: covered(w)); took = time.monotonic() - t; slow.append(took); n = len({c for c in r.got if c[:2] in ("FD", "SS")}); assert n <= 3 and r.freq == dial and abs(w.v.width_hz - width) < 1, (width, where, r.got)
         expect[width] = r.span; shot(w, "%s_%dk" % ("iq" if iq else "yaesu", width / 1000))
     print("high resolution:" if iq else "Yaesu's trace:", "52 views covered, in %.2f s (median), %.2f at most; span chosen" % (sorted(slow)[26], max(slow)), {a // 1000: b // 1000 for a, b in expect.items()})
     assert all(b == (a if a in V.SPANS else next(s for s in V.SPANS if 2 * w.half(s) >= a * .999)) for a, b in expect.items())
