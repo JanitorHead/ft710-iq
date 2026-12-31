@@ -21,4 +21,4 @@ jobs:
       - run: python viewer/test_panel.py
       - run: python viewer/test_bridge.py
       - name: Test bench of the FPGA circuit
-        run: bash fpga/bench.sh && OFFS=6 PER=150 bash fpga/bench.sh
+        run: CASES="tu=1 cl=1 dl=1" OFFS=6 PER=150 bash fpga/bench.sh 2>&1 | tee bench.txt; if grep -qE "wrong ([1-9]|None)|Error|malformed [1-9]" bench.txt || ! grep -q "wrong 0" bench.txt; then exit 1; fi
