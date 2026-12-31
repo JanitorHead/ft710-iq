@@ -230,7 +230,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 | A PC program that already shows the FT-710 scope | [Stream format](docs/stream-format.md): how to turn it on and decode it. [`viewer/stream.py`](viewer/stream.py) is a reference decoder of about 100 lines |
 | Custom display firmware | [Merging with other firmware](docs/how-it-works.md#merging-with-other-firmware): `build.py --image` adds the relay after your image, and stops if both want the same hook |
 | Something that feeds I/Q to SDR programs | [`viewer/bridge.py`](viewer/bridge.py): a Hermes-Lite 2 in 150 lines, for any source of samples |
-| The dial of a program with TCI | [`viewer/tci.py`](viewer/tci.py): a client in 70 lines, no libraries |
+| The dial of a program with TCI | [`viewer/tci.py`](viewer/tci.py): a client in 50 lines, no libraries |
 | A remote panel | [`display/remote.c`](display/remote.c), [`viewer/remote.py`](viewer/remote.py) and [`viewer/catport.py`](viewer/catport.py): touch, keys and knobs from the PC, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
 | Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |

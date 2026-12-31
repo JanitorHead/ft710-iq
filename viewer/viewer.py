@@ -125,10 +125,13 @@ def to_pixels(v, f0, df, fa, hz, x0, x1):
     return o
 
 
+# of the spectrum: background, fill at the top and at the bottom, live line, average line
+INK = {"": ((7, 10, 17), (32, 78, 108), (12, 32, 58), (70, 130, 180), (216, 240, 255)), "Thetis": ((0, 0, 0), (0, 0, 128), (0, 0, 128), (110, 110, 190), (255, 255, 255))}
 def palette(name):
     k = {"Blue": [(0, "#000008"), (.2, "#001a60"), (.4, "#0060c0"), (.58, "#20c0d0"), (.75, "#f0e060"), (.9, "#f05020"), (1, "#ffffff")],
          "Fire": [(0, "#000000"), (.3, "#500060"), (.55, "#c02040"), (.8, "#ffa020"), (1, "#ffffe0")],
-         "Greys": [(0, "#000000"), (1, "#ffffff")]}[name]
+         "Greys": [(0, "#000000"), (1, "#ffffff")],
+         "Thetis": [(0, "#000000"), (2 / 9, "#0000ff"), (3 / 9, "#00ffff"), (4 / 9, "#00ff00"), (5 / 9, "#ffff00"), (7 / 9, "#ff0000"), (8 / 9, "#ff00ff"), (1, "#bf7fff")]}[name]      # its "enhanced" scale
     c = np.array([[QColor(h).red(), QColor(h).green(), QColor(h).blue()] for _, h in k]); x = np.linspace(0, 1, 256)
     r, g, b = (np.interp(x, [a for a, _ in k], c[:, i]).astype(np.uint32) for i in range(3))
     return 0xFF000000 | r << 16 | g << 8 | b
@@ -137,7 +140,7 @@ def palette(name):
 class View(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.setMouseTracking(True); self.setMinimumSize(640, 360)
-        self.hist = collections.deque(maxlen=2200); self.lut = palette("Blue"); self.level, self.gain, self.per_row = 0, 45, 1
+        self.hist = collections.deque(maxlen=2200); self.lut = palette("Blue"); self.ink = INK[""]; self.level, self.gain, self.per_row = 0, 45, 1
         self.fc, self.width_hz, self.fa, self.hz = 14074000., 50000., 0., 1.; self.top = 0; self.ring = None; self.pend = []
         self.avg = self.peak = self.live = self.acc = None; self.show_peak, self.show_avg = True, True; self.slow = 1; self.fine = 0; self.share = .3; self.split = False; self.frame = None; self.mouse = self.press = self.click = None; self.stale = False; self.back = None; self.notch = 0
     # geometry: pixel x of the ring = fa + x*hz; fa is quantised so that the history can be moved pixel by pixel
@@ -206,8 +209,8 @@ class View(QWidget):
         lo, hi = -self.level - 8, self.gain - self.level + 15; y = lambda v: sh - (v - lo) / (hi - lo) * sh; small = QFont("monospace"); small.setPixelSize(11)
         step = next(s for e in range(1, 7) for s in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if s / self.width_hz * w > 95); f0 = int(self.fa // step + 1); marks = [(int(self.f_to_x(k * step)), k * step) for k in range(f0, int((self.fa + self.width_hz) // step) + 1)]
         dbs = [(int(y(db)), db) for db in range(int(lo // 10 + 1) * 10, int(hi), 10)]; 
-        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); k = np.linspace(0, 1, sh)[:, None]; c = (np.array([32, 78, 108]) * (1 - k) + np.array([12, 32, 58]) * k).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
-        self.back.fill(0xFF070A11)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
+        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); k = np.linspace(0, 1, sh)[:, None]; c = (np.array(self.ink[1]) * (1 - k) + np.array(self.ink[2]) * k).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
+        r, g, b = self.ink[0]; self.back.fill(0xFF000000 | r << 16 | g << 8 | b)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
         if self.avg is not None and self.show_avg: soft = np.convolve(np.pad(self.avg, 1, "edge"), (.25, .5, .25), "valid"); np.copyto(self.back, self.fill, where=self.rows >= np.clip(y(soft), 0, sh).astype(np.int16))
         p.drawImage(QRect(0, 0, w, sh), QImage(self.back.data, W, sh, W * 4, QImage.Format_RGB32)); p.setPen(QColor(120, 160, 210, 38))
         for a, _ in dbs: p.drawLine(0, a, w, a)
@@ -216,9 +219,9 @@ class View(QWidget):
             def line(v):
                 q = QPolygonF(); q.resize(W); a = np.frombuffer(shiboken6.VoidPtr(shiboken6.getCppPointer(q.data())[0], W * 16, True), np.float64).reshape(W, 2); a[:, 0] = np.arange(W) / d; a[:, 1] = np.clip(y(v), 0, sh + 2); return q
             p.setRenderHint(QPainter.Antialiasing)
-            if self.live is not None: p.setPen(QColor(70, 130, 180, 110) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
+            if self.live is not None: p.setPen(QColor(*self.ink[3], 110) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
             if self.show_peak: p.setPen(QColor(220, 160, 60, 130)); p.drawPolyline(line(self.peak))
-            if self.show_avg: p.setPen(QColor("#d8f0ff")); p.drawPolyline(line(soft))
+            if self.show_avg: p.setPen(QColor(*self.ink[4])); p.drawPolyline(line(soft))
             p.setRenderHint(QPainter.Antialiasing, False)
         fr = self.frame; p.setFont(small)
         if fr:                                                                      # what the radio is not receiving
@@ -319,7 +322,7 @@ class Main(QMainWindow):
         self.hires = button("High resolution", "Receives raw I/Q from the modified FPGA and computes the spectrum here"); self.hires.toggled.connect(self.set_fast); self.last_iq = self.last_live = self.code = 1; self.fixes = self.odd = self.again = 0; self.coded = 0.; self.code = 1
         self.follow = button("Follow dial", "If you turn the dial out of the view, the view goes after it"); self.follow.setChecked(True)
         fine = choice("Detail", ["Normal", "Fine", "Maximum"], "With high resolution: points finer than a pixel. Brings out weak carriers and CW; fast things look more blurred.\nIn any case, the more zoom, the finer"); fine.currentIndexChanged.connect(lambda i: setattr(self.v, "fine", (0, 2, 4)[i]))
-        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys"]); pal.currentTextChanged.connect(lambda n: look(lut=palette(n)))
+        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys", "Thetis"]); pal.currentTextChanged.connect(lambda n: look(lut=palette(n), ink=INK.get(n, INK[""]), back=None))
         speed = choice("Waterfall", ["Automatic", "Medium", "Slow"], "Automatic: up to 120 rows per second, depending on the zoom.\nSlower: each row averages several and weak signals show better"); speed.currentIndexChanged.connect(lambda i: setattr(self.v, "slow", (1, 3, 10)[i]))
         bright = slider("Brightness", -20, 20, 0, lambda x: look(level=x)); contrast = slider("Contrast", 15, 100, 70, lambda x: look(gain=115 - x)); thick = slider("Row height", 1, 6, 1, lambda x: look(per_row=x))
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
