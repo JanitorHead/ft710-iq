@@ -99,7 +99,7 @@ where you want. The radio's own screen does not change.
 | ![FT8](docs/img/viewer_ft8_5.webp)<br>**FT8 on 7.074 MHz**, 5 kHz, 1.6 Hz per point | ![SSB](docs/img/viewer_ssb10.webp)<br>**An SSB QSO on 7.142 MHz**, 10 kHz |
 | ![Broadcast](docs/img/viewer_bc50.webp)<br>**Broadcast stations**, 50 kHz, 77 rows/s | ![1 MHz](docs/img/viewer_w1000.webp)<br>**1 MHz at once**, in bursts |
 
-**Look → Color** changes the whole display. From top to bottom: *Blue*, *Thetis* and *AnanSmart*; there are also *Fire* and *Greys*. Same seconds of 40 m in the three.
+**Look → Color** changes the whole display. From top to bottom: *Blue*, *Thetis* and *AnanSmart*; there are also *Fire* and *Greys*. With any of them, **Color by strength** (key S) gives the spectrum the colours of the waterfall: the stronger the signal, the hotter; in the last one it is on. Same seconds of 40 m in the three.
 
 ![The same signals with three sets of colours](docs/img/viewer_colors.webp)
 

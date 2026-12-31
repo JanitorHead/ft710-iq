@@ -125,12 +125,14 @@ def to_pixels(v, f0, df, fa, hz, x0, x1):
     return o
 
 
-# of the spectrum: background; fill and average line, from the bottom (0) to the top (1); live line, peaks and grid; numbers of the levels and of the frequencies, and what is behind them
-Ink = collections.namedtuple("Ink", "back fill line live peak grid level mark axis")
+# of the spectrum: background; fill and average line, from the bottom (0) to the top (1); live line, peaks and grid; numbers of the levels and of the frequencies, and what is behind them;
+# strong: fill and line when the colour tells the strength (None: those of the waterfall)
+Ink = collections.namedtuple("Ink", "back fill line live peak grid level mark axis strong", defaults=(None,))
 INK = {"": Ink((7, 10, 17), ((0, (12, 32, 58)), (1, (32, 78, 108))), ((0, (216, 240, 255)),), (70, 130, 180, 110), (220, 160, 60, 130), (120, 160, 210, 38), (127, 142, 166), (169, 184, 207), (14, 20, 32)),
        "Thetis": Ink((0, 0, 0), ((0, (28, 86, 57)),), ((0, (44, 222, 44)),), (60, 170, 80, 90), (150, 150, 150, 150), (255, 255, 255, 48), (238, 238, 60), (238, 238, 60), (0, 0, 0)),
-       # after the skin of that name for Thetis, by OE3IDE: the colour tells the strength
-       "AnanSmart": Ink((0, 22, 37), ((0, (56, 96, 18)), (.13, (122, 128, 20)), (.34, (142, 88, 30)), (.56, (145, 38, 32))), ((0, (200, 220, 20)), (.13, (246, 240, 24)), (.34, (255, 150, 20)), (.56, (255, 44, 28))), (190, 180, 60, 70), (150, 165, 175, 130), (150, 190, 200, 46), (92, 176, 140), (92, 176, 140), (0, 16, 28))}
+       # after the skin of that name for Thetis, by OE3IDE
+       "AnanSmart": Ink((0, 22, 37), ((0, (56, 96, 18)), (.13, (122, 128, 20))), ((0, (246, 240, 24)),), (190, 180, 60, 70), (150, 165, 175, 130), (150, 190, 200, 46), (92, 176, 140), (92, 176, 140), (0, 16, 28),
+                        (((0, (56, 96, 18)), (.13, (122, 128, 20)), (.34, (142, 88, 30)), (.56, (145, 38, 32))), ((0, (200, 220, 20)), (.13, (246, 240, 24)), (.34, (255, 150, 20)), (.56, (255, 44, 28)))))}
 def palette(name):
     thetis = [(2 / 9, "#0000ff"), (3 / 9, "#00ffff"), (4 / 9, "#00ff00"), (5 / 9, "#ffff00"), (7 / 9, "#ff0000"), (8 / 9, "#ff00ff"), (1, "#bf7fff")]      # its "enhanced" scale
     k = {"Blue": [(0, "#000008"), (.2, "#001a60"), (.4, "#0060c0"), (.58, "#20c0d0"), (.75, "#f0e060"), (.9, "#f05020"), (1, "#ffffff")],
@@ -145,7 +147,7 @@ def palette(name):
 class View(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.setMouseTracking(True); self.setMinimumSize(640, 360)
-        self.hist = collections.deque(maxlen=2200); self.lut = palette("Blue"); self.ink = INK[""]; self.level, self.gain, self.per_row = 0, 45, 1
+        self.hist = collections.deque(maxlen=2200); self.lut = palette("Blue"); self.ink = INK[""]; self.by_level = False; self.level, self.gain, self.per_row = 0, 45, 1
         self.fc, self.width_hz, self.fa, self.hz = 14074000., 50000., 0., 1.; self.top = 0; self.ring = None; self.pend = []
         self.avg = self.peak = self.live = self.acc = None; self.show_peak, self.show_avg = True, True; self.slow = 1; self.fine = 0; self.share = .3; self.split = False; self.frame = None; self.mouse = self.press = self.click = None; self.stale = False; self.back = None; self.notch = 0
     # geometry: pixel x of the ring = fa + x*hz; fa is quantised so that the history can be moved pixel by pixel
@@ -176,6 +178,12 @@ class View(QWidget):
         """The waterfall at the current zoom: once per screen frame, however many notches the wheel has turned."""
         if self.stale: self.stale = False; self.redraw(0, self.ring.shape[1])
     def reset_traces(self): self.avg = self.peak = self.live = None
+    def tones(self):
+        """Colours of the fill and of the average line, from the bottom of the spectrum to the top."""
+        if not self.by_level: return self.ink.fill, self.ink.line
+        if self.ink.strong: return self.ink.strong
+        at = np.linspace(.22, 1, 14); c = self.lut[(at * 255).astype(int)]; c = np.stack([c >> 16 & 255, c >> 8 & 255, c & 255], 1).astype(int); y = (at * self.gain + 8) / (self.gain + 23)      # where the waterfall has that colour; not its darkest ones: the noise would not be seen
+        return tuple(zip(y, (c * .45 + np.array(self.ink.back) * .55).tolist())), tuple(zip(y.tolist(), (c + (255 - c) * (.6 - .4 * at[:, None])).astype(int).tolist()))
     def color(self, v): return self.lut[np.clip((v + self.level) * (255 / self.gain), 0, 255).astype(np.uint8)]
     def redraw(self, x0, x1):
         """Paints columns x0..x1 of all the visible history again."""
@@ -214,7 +222,7 @@ class View(QWidget):
         lo, hi = -self.level - 8, self.gain - self.level + 15; y = lambda v: sh - (v - lo) / (hi - lo) * sh; small = QFont("monospace"); small.setPixelSize(11)
         step = next(s for e in range(1, 7) for s in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if s / self.width_hz * w > 95); f0 = int(self.fa // step + 1); marks = [(int(self.f_to_x(k * step)), k * step) for k in range(f0, int((self.fa + self.width_hz) // step) + 1)]
         dbs = [(int(y(db)), db) for db in range(int(lo // 10 + 1) * 10, int(hi), 10)]; 
-        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); at, rgb = zip(*self.ink.fill); c = np.stack([np.interp(np.linspace(1, 0, sh), at, v) for v in zip(*rgb)], 1).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
+        if self.back is None or self.back.shape != (sh, W): self.back = np.empty((sh, W), np.uint32); fill, self.trace = self.tones(); at, rgb = zip(*fill); c = np.stack([np.interp(np.linspace(1, 0, sh), at, v) for v in zip(*rgb)], 1).astype(np.uint32); self.fill = 0xFF000000 | c[:, :1] << 16 | c[:, 1:2] << 8 | c[:, 2:]; self.rows = np.arange(sh, dtype=np.int16)[:, None]
         r, g, b = self.ink.back; self.back.fill(0xFF000000 | r << 16 | g << 8 | b)                                                  # the fill under the average, by hand: with QPainter it took 8 ms per screen frame
         if self.avg is not None and self.show_avg: soft = np.convolve(np.pad(self.avg, 1, "edge"), (.25, .5, .25), "valid"); np.copyto(self.back, self.fill, where=self.rows >= np.clip(y(soft), 0, sh).astype(np.int16))
         p.drawImage(QRect(0, 0, w, sh), QImage(self.back.data, W, sh, W * 4, QImage.Format_RGB32)); p.setPen(QColor(*self.ink.grid))
@@ -226,7 +234,7 @@ class View(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
             if self.live is not None: p.setPen(QColor(*self.ink.live) if self.show_avg else QColor("#8fd0ff")); p.drawPolyline(line(self.live))
             if self.show_peak: p.setPen(QColor(*self.ink.peak)); p.drawPolyline(line(self.peak))
-            if self.show_avg: g = QLinearGradient(0, sh, 0, 0); [g.setColorAt(a, QColor(*c)) for a, c in self.ink.line]; p.setPen(QPen(QBrush(g), 1) if len(self.ink.line) > 1 else QColor(*self.ink.line[0][1])); p.drawPolyline(line(soft))
+            if self.show_avg: g = QLinearGradient(0, sh, 0, 0); [g.setColorAt(a, QColor(*c)) for a, c in self.trace]; p.setPen(QPen(QBrush(g), 1) if len(self.trace) > 1 else QColor(*self.trace[0][1])); p.drawPolyline(line(soft))
             p.setRenderHint(QPainter.Antialiasing, False)
         fr = self.frame; p.setFont(small)
         if fr:                                                                      # what the radio is not receiving
@@ -319,7 +327,7 @@ class Main(QMainWindow):
         def slider(name, lo, hi, val, fn): s = QSlider(Qt.Horizontal); s.setRange(lo, hi); s.setValue(val); s.setFixedWidth(170); s.valueChanged.connect(fn); return aspect(name, s)
         def look(**k):
             for n, x in k.items(): setattr(self.v, n, x)
-            self.v.redraw(0, self.v.ring.shape[1]); self.v.update()
+            self.v.back = None; self.v.redraw(0, self.v.ring.shape[1]); self.v.update()
         self.dial = label("-.---.---", "dial"); self.mode = label("", "mode")
         self.span = choice("Span", ["%g kHz" % (s / 1000) for s in SPANS], "How much of the band to show (keys 1 to 0)"); self.span.activated.connect(lambda i: self.set_span(SPANS[i]))
         self.auto = button("Automatic", "The radio follows what you look at: the viewer picks its span and moves its window, without touching the tuning.\nOn closing it leaves the radio as it was"); self.auto.setChecked(True); self.auto.toggled.connect(self.set_auto)
@@ -327,17 +335,17 @@ class Main(QMainWindow):
         self.hires = button("High resolution", "Receives raw I/Q from the modified FPGA and computes the spectrum here"); self.hires.toggled.connect(self.set_fast); self.last_iq = self.last_live = self.code = 1; self.fixes = self.odd = self.again = 0; self.coded = 0.; self.code = 1
         self.follow = button("Follow dial", "If you turn the dial out of the view, the view goes after it"); self.follow.setChecked(True)
         fine = choice("Detail", ["Normal", "Fine", "Maximum"], "With high resolution: points finer than a pixel. Brings out weak carriers and CW; fast things look more blurred.\nIn any case, the more zoom, the finer"); fine.currentIndexChanged.connect(lambda i: setattr(self.v, "fine", (0, 2, 4)[i]))
-        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys", "Thetis", "AnanSmart"]); pal.currentTextChanged.connect(lambda n: look(lut=palette(n), ink=INK.get(n, INK[""]), back=None))
+        pal = aspect("Color", QComboBox()); pal.addItems(["Blue", "Fire", "Greys", "Thetis", "AnanSmart"]); pal.currentTextChanged.connect(lambda n: (look(lut=palette(n), ink=INK.get(n, INK[""])), self.strength.setChecked(n == "AnanSmart")))
         speed = choice("Waterfall", ["Automatic", "Medium", "Slow"], "Automatic: up to 120 rows per second, depending on the zoom.\nSlower: each row averages several and weak signals show better"); speed.currentIndexChanged.connect(lambda i: setattr(self.v, "slow", (1, 3, 10)[i]))
         bright = slider("Brightness", -20, 20, 0, lambda x: look(level=x)); contrast = slider("Contrast", 15, 100, 70, lambda x: look(gain=115 - x)); thick = slider("Row height", 1, 6, 1, lambda x: look(per_row=x))
         def both(on, text, name): b = QCheckBox(text); b.setChecked(True); b.toggled.connect(lambda x: (setattr(self.v, name, x), self.v.update())); grid.addWidget(b, on, 1); return b
-        n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
+        n = grid.rowCount(); self.peaks = both(n, "Peaks  (P)", "show_peak"); self.mean = both(n + 1, "Average  (M)", "show_avg"); b = self.strength = QCheckBox("Color by strength  (S)"); b.setToolTip("The spectrum takes the color of the waterfall: the stronger the signal, the hotter"); b.toggled.connect(lambda x: look(by_level=x)); grid.addWidget(b, n + 2, 1); menu = QMenu(self); act = QWidgetAction(menu); act.setDefaultWidget(box); menu.addAction(act)
         self.hand = panel.Hand(self.tell); self.order.connect(self.hand.order); self.panel = None; self.said = None; b = self.panel_button = QToolButton(); b.setText("Radio screen"); b.setToolTip("The radio's touch screen, keys and knobs from here (display firmware with display/remote.c)"); b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(self.open_panel); b.setEnabled(not getattr(a, "view_only", False)); t.addWidget(b)
         self.share = button("SDR programs", "SDR++, SDR Console and others can use the radio: it appears on the network as a Hermes-Lite 2.\nWhile one is receiving, it decides the window of the radio"); self.share.toggled.connect(self.set_share)
         self.link = button("Link dial", "When you tune in the SDR program, the radio's dial goes there too.\nAnd the other way round if the program has a TCI server on this computer (Station Master Pro, Thetis...).\nNever while transmitting"); self.link.setChecked(True); self.link.toggled.connect(self.set_link); self.tci = tci.Tci(self.heard.emit); self.heard.connect(self.hear_dial); self.tied = False; self.told = {}; self.near = 0; self.program = 0; self.turned = (0, 0.)      # program: where its dial is; turned: the last frequency sent to the radio, and when; tied: there is TCI; told: frequencies sent to the program, and when
         self.turning = QTimer(self); self.turning.setSingleShot(True); self.turning.timeout.connect(lambda: self.turn(self.program))
         b = QToolButton(); b.setText("Look"); b.setMenu(menu); b.setPopupMode(QToolButton.InstantPopup); b.setFocusPolicy(Qt.NoFocus); t.addWidget(b)
-        self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
+        self.settings = {"detail": (fine.currentIndex, fine.setCurrentIndex), "color": (pal.currentIndex, pal.setCurrentIndex), "strength": (lambda: int(self.strength.isChecked()), lambda x: self.strength.setChecked(bool(x))), "waterfall": (speed.currentIndex, speed.setCurrentIndex), "brightness": (bright.value, bright.setValue), "contrast": (contrast.value, contrast.setValue), "row": (thick.value, thick.setValue),
                          "peaks": (lambda: int(self.peaks.isChecked()), lambda x: self.peaks.setChecked(bool(x))), "average": (lambda: int(self.mean.isChecked()), lambda x: self.mean.setChecked(bool(x))), "share": (lambda: int(self.v.share * 100), lambda x: setattr(self.v, "share", x / 100)), "auto": (lambda: int(self.auto.isChecked()), lambda x: self.auto.setChecked(bool(x))), "follow": (lambda: int(self.follow.isChecked()), lambda x: self.follow.setChecked(bool(x))), "link": (lambda: int(self.link.isChecked()), lambda x: self.link.setChecked(bool(x)))}
         for n, (_, put) in self.settings.items():
             if self.keep and self.keep.contains(n): put(int(self.keep.value(n)))
@@ -610,6 +618,7 @@ class Main(QMainWindow):
         if k in "1234567890" and k: self.set_span(SPANS["1234567890".index(k)])
         elif k == "p": self.peaks.toggle()
         elif k == "m": self.mean.toggle()
+        elif k == "s": self.strength.toggle()
         elif k == "r": self.v.hist.clear(); self.v.reset_traces(); self.v.redraw(0, self.v.ring.shape[1])
         elif k == "f": self.setWindowState(self.windowState() ^ Qt.WindowFullScreen)
         elif k == " ": self.paused = not self.paused; self.statusBar().showMessage("Paused: space to go on") if self.paused else self.statusBar().clearMessage()
