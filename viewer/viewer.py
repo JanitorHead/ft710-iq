@@ -596,6 +596,7 @@ class Main(QMainWindow):
             where, self.where = self.where, fr.centre
             if fr.span != seen[1]: self.v.set_view(fr.centre, fr.span); return             # the span was changed on the radio
             if fr.centre != where and not self.ours and abs(self.v.fc - where) <= 30 and not self.v.press: self.v.set_view(fr.centre); return      # until the view is touched, the same as the radio
+            if fr.centre != where and self.ours: self.view_changed()      # the dial has gone to another band, whose FIX start is another, though it is still in view
         else: self.v.set_view()                                 # inside what it receives
         if fr.freq != seen[0] and self.follow.isChecked() and not self.v.press and abs(fr.freq - self.v.fc) > .46 * self.v.width_hz: self.v.set_view(fr.freq)
     def set_auto(self, on):

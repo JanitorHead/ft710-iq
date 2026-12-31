@@ -44,6 +44,8 @@ for iq in (False, True):
     fc = w.v.fc; r.freq += 700; QTest.qWait(400); assert w.v.fc == fc, "inside the view it does not move"
     for f in (14195000, 3650000, 14200000): r.freq = f; wait(w, lambda: covered(w) and abs(w.v.fc - f) < 5)                       # band change
     w.set_span(100000); wait(w, lambda: covered(w)); assert w.v.width_hz == 100000 and w.v.fc == 14200000; shot(w, "band")
+    w.v.set_view(14800000, 1000000); wait(w, lambda: covered(w)); w.tune(15100000); wait(w, lambda: w.v.frame.freq == 15100000 and covered(w)); assert w.v.fc == 14800000      # the dial goes to another band without leaving the view
+    w.tune(14200000); wait(w, lambda: w.v.frame.freq == 14200000 and covered(w)); w.v.set_view(14200000, 100000); wait(w, lambda: covered(w))
     w.v.set_view(14290000, 9000); w.home(); assert w.v.fc == 14200000; w.home(); wait(w, lambda: covered(w))
     for k in range(8): bad = bytearray(151); bad[16] = [5 | 1 << 6, 3 | 2 << 6, 15, 0][k % 4]; bad[116:120] = (7000000 + 999983 * k).to_bytes(4, "big"); b = bytearray(1184); b[4:155] = bad; w.q.append(("status", bytes(b))); QTest.qWait(120)
     assert w.auto.isChecked() and w.v.fc == 14200000, "a single damaged status does not count"
