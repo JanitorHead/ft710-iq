@@ -205,9 +205,15 @@ dial, record the band, or decode several signals at once with up to four receive
 |---|---|---|
 | [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) | source *Hermes*, 192 kHz, Refresh | on the radio: 15 s of audio recorded without a gap |
 | SDR Console | *Hermes-Lite 2* | not tried yet |
-| Station Master Pro | rig *HPSDR P1* | not tried yet |
+| Station Master Pro | rig *HPSDR P1*, with the address of the PC and port 1024 | on the radio: spectrum and waterfall, no stalls |
 | Quisk, SparkSDR, piHPSDR and others for openHPSDR protocol 1 | *Hermes-Lite 2* | not tried yet |
 
+![Station Master Pro with 40 m from the FT-710 and the stations of the cluster on top](docs/img/stationmaster.webp)
+
+*Station Master Pro on the same radio. It asks for 384 kHz, so the edges are empty.*
+
+- **Station Master Pro** ignores 127.0.0.1: on the same PC, give it the PC's address on the network (192.168.x.x). Remove the FT-710 from its list of rigs, and the serial ports of the radio from *3rd Party Apps CAT*: the viewer needs them. Open the viewer first.
+- Tuning in the program does not move the dial of the radio, unless it goes more than 500 kHz away.
 - Needs the modified FPGA and display. Pick 192 kHz at most: at 384 the edges are empty.
 - **It only receives.** Whatever the program sends to transmit is thrown away.
 - While a program is receiving, it decides the window of the radio's scope. If it asks for a frequency more than 500 kHz away, the dial goes there too, because the radio's input filters follow the dial.
@@ -234,8 +240,8 @@ Where the experiments stand. The open ones may or may not get done here; take an
 
 - [x] FPGA v13 and display 01-93 on the radio: 200 kHz continuous, recovery from lost bytes, the panel from the PC
 - [x] [The patches](patches/), with [the risks](docs/flashing.md)
-- [x] [The radio in SDR programs](#the-radio-in-sdr-programs), tried with SDR++
-- [ ] [The same with SDR Console, Station Master Pro and others](https://github.com/JanitorHead/ft710-lab/issues/3)
+- [x] [The radio in SDR programs](#the-radio-in-sdr-programs), tried with SDR++ and Station Master Pro
+- [ ] [The same with SDR Console, Quisk and others](https://github.com/JanitorHead/ft710-lab/issues/3)
 - [ ] [Transmit test](https://github.com/JanitorHead/ft710-lab/issues/2) into a dummy load
 - [ ] [The viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4)
 
