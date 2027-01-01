@@ -327,7 +327,7 @@ class Main(QMainWindow):
         def slider(name, lo, hi, val, fn): s = QSlider(Qt.Horizontal); s.setRange(lo, hi); s.setValue(val); s.setFixedWidth(170); s.valueChanged.connect(fn); return aspect(name, s)
         def look(**k):
             for n, x in k.items(): setattr(self.v, n, x)
-            self.v.back = None; self.v.redraw(0, self.v.ring.shape[1]); self.v.update()
+            self.v.back = None; self.v.ring is None or self.v.redraw(0, self.v.ring.shape[1]); self.v.update()                          # None: saved settings, before the window has a size
         self.dial = label("-.---.---", "dial"); self.mode = label("", "mode")
         self.span = choice("Span", ["%g kHz" % (s / 1000) for s in SPANS], "How much of the band to show (keys 1 to 0)"); self.span.activated.connect(lambda i: self.set_span(SPANS[i]))
         self.auto = button("Automatic", "The radio follows what you look at: the viewer picks its span and moves its window, without touching the tuning.\nOn closing it leaves the radio as it was"); self.auto.setChecked(True); self.auto.toggled.connect(self.set_auto)

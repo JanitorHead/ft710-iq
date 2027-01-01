@@ -1,6 +1,7 @@
 # Stream format
 
-How to use the I/Q from your own program. [`viewer/stream.py`](../viewer/stream.py) implements all of it and needs only numpy.
+Everything that goes through the radio's USB bridge, for your own program: the I/Q and the status, and, with our display firmware, [orders to the panel](#orders-to-the-panel), [the screen](#the-screen) and [files](#a-file-to-the-sd-card).
+[`viewer/stream.py`](../viewer/stream.py) cuts the stream into its units and needs only numpy.
 
 ## Reading
 
