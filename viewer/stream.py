@@ -1,6 +1,7 @@
 """The byte stream the FT-710 sends to the PC, cut into its units, whatever the mode (display/relay.c). Shared by the viewer, radio/ and display/timed.py.
-"fpga": 1,700 bytes of the SDR streamer (fpga/stream.v); "status": 1,184 bytes of the DISPLAY; "block": the firmware's own 4,096 bytes (normal mode)."""
-TAIL = b"\xff\x01\xee\x01" * 4; MARK = b"\xa5\xc3"
+"fpga": 1,700 bytes of the SDR streamer (fpga/stream.v); "status": 1,184 bytes of the DISPLAY; "block": the firmware's own 4,096 bytes (normal mode);
+"screen": a packet of display/screen.c, which come only if asked for, and "torn" the 8 first bytes of one that did not arrive well."""
+TAIL = b"\xff\x01\xee\x01" * 4; MARK = b"\xa5\xc3"; SCREEN = b"SCRN"
 
 def header(b, p, trace):
     """Is there a header word at p? of a frame with a trace before it (bit 21) or of a whole one."""
@@ -20,6 +21,14 @@ def find_all(b, m):
 
 def start(b, p): return header(b, p, False) or header(b, p + 850, True) or b[p + 1168:p + 1184] == TAIL
 
+def packet(b, p):
+    """Size of the packet of the screen at p, or 0."""
+    n = b[p + 4] | b[p + 5] << 8; return n if b[p:p + 4] == SCREEN and 56 <= n <= 16384 and not n & 3 and not b[p + 7] else 0
+
+def intact(f):
+    import numpy as np
+    w = np.frombuffer(f, "<u4"); d = w[3:].astype(np.uint64); m = 0xFFFFFFFF; return (int(d.sum()) & m) ^ (int((d * np.arange(len(d), 0, -1, dtype=np.uint64)).sum()) & m) == int(w[2])
+
 def repair(f):
     """A frame longer than 1,700 bytes: the radio's transmitter ran dry and FF bytes got into it. Take out, one by one, the FF that leaves the most sensible words."""
     import numpy as np
@@ -34,7 +43,7 @@ class Units:
     def __init__(self): self.raw = b""; self.s = 0; self.fill = self.junk = self.slips = self.run = self.mended = self.at = self.next = 0         # filler and unrecognised bytes, bit slips seen; unrecognised bytes in a row
     def feed(self, data):
         """[(kind, bytes)] of the whole units available."""
-        raw = self.raw + data; b = shifted(raw, self.s); p = 0; out = []; n = len(b); nxt = [0] * 4            # nxt: where the next mark of each kind puts the start of a unit
+        raw = self.raw + data; b = shifted(raw, self.s); p = 0; out = []; n = len(b); nxt = [0] * 5            # nxt: where the next mark of each kind puts the start of a unit
         while n - p >= 4096:
             k = 0
             if header(b, p, False) or header(b, p + 850, True):
@@ -43,14 +52,18 @@ class Units:
                 self.mended += k > 1700; out.append(("fpga", b[p:p + 1700] if k == 1700 else repair(b[p:p + k])))
             elif b[p + 1168:p + 1184] == TAIL and b[p + 160:p + 164] == b"IQ30": out.append(("status", b[p:p + 1184])); k = 1184
             elif b[p + 4080:p + 4096] == TAIL and b[p + 850:p + 1690] == bytes(840) and b.find(b"IQ30", p, p + 4096) in (-1, p + 3072): out.append(("block", b[p:p + 4096])); k = 4096      # otherwise: a status block after something unrecognised
+            elif k := packet(b, p):
+                if n - p < k + 4200: break
+                if intact(b[p:p + k]): out.append(("screen", b[p:p + k]))
+                else: out.append(("torn", b[p:p + 8])); k = next((q for q in range(k - 8, k + 64) if start(b, p + q) or packet(b, p + q) or b[p + q + 4080:p + q + 4096] == TAIL), 8)
             elif b[p] == 0xFF: k = 1; self.fill += 1
             else:
                 if (n - p >= 12000 or self.run > 12000) and self.at + p >= self.next:      # enough to tell whether it is a slip; it is slow, so once every 64,000 bytes at most
                     self.next = self.at + p + 64000; q = raw[p:p + 16000]; v = [score(shifted(q, r)) for r in range(8)]; best = v.index(max(v))
                     if best != self.s and v[best] >= 2 and v[best] > 2 * v[self.s]:
-                        self.s = best; self.slips += 1; self.run = 0; raw = raw[p:]; self.at += p; b = shifted(raw, best); p = 0; n = len(b); nxt = [0] * 4; continue
+                        self.s = best; self.slips += 1; self.run = 0; raw = raw[p:]; self.at += p; b = shifted(raw, best); p = 0; n = len(b); nxt = [0] * 5; continue
                 elif not self.run and n - p < 12000 and score(b[p:]) == 0: break          # wait for more before giving anything up
-                for j, (m, d) in enumerate(((MARK, 2), (MARK, 852), (TAIL, 1168), (TAIL, 4080))):      # lost: go to the next place where a unit could start
+                for j, (m, d) in enumerate(((MARK, 2), (MARK, 852), (TAIL, 1168), (TAIL, 4080), (SCREEN, 0))):      # lost: go to the next place where a unit could start
                     if nxt[j] <= p: i = b.find(m, p + 1 + d); nxt[j] = i - d if i >= 0 else n
                 c = [i for i in nxt if i < n]; f = b.find(b"\xff", p + 1)
                 q = min(c + [f] if f >= 0 else c, default=n - 4095); k = max(1, min(q, n - 4095) - p); self.junk += k; self.run += k; p += k; continue

@@ -133,4 +133,56 @@ Use `FT4222_SPIMaster_SingleReadWrite` instead of `SingleRead` and fill the byte
 - A knob turns once for each **new** number. After a silence, the first number is only noted.
 - Key codes go from `0x303` to `0x312`; the names are in `remote.py`. The others are ignored.
 
-**Is it there?** `RC01` at byte 192 of the status block, or 3,104 of Yaesu's. The next four bytes count the messages accepted.
+**Is it there?** At byte 192 of the status block, or 3,104 of Yaesu's: `RC01` for orders to the panel, `RC02` for [the screen](#the-screen) too, `RC03` for [files](#a-file-to-the-sd-card) too.
+The next four bytes count the messages accepted.
+
+x, y and the key codes leave free bits: 10..15 and 25..30 of word 1, and 10..15 of word 2. In that order, lowest first, they hold 18 bits with what the PC wants to look at (`look` in `remote.message`):
+
+| Bits | Contents |
+|---|---|
+| 0 | the screen is wanted |
+| 1..3 | another number: send all of it again |
+| 4..5 | another number: packet number 6..13 did not arrive, send its rows again |
+| 14 | a file is coming |
+
+## The screen
+
+From [`display/screen.c`](../display/screen.c), display 01-94 or later. [`viewer/screen.py`](../viewer/screen.py) puts it together: `screen.py PICTURE.png` takes one picture.
+
+800 x 480 dots, RGB565, in three layers: background; scope, meter and frequency; menus and popups. Only rows that changed come, in packets between the other blocks. Little-endian:
+
+| Bytes | Contents |
+|---|---|
+| 0..3 | the letters `SCRN` |
+| 4..5, 6, 7 | size of the packet, its number, 0 |
+| 8..11 | check: the sum of the words after it, XOR the sum of its running sums |
+| 12..51 | the opaque windows of layers 2 and 3, 20 bytes each. In them black is black; elsewhere it is transparent |
+| 52... | groups of 8 rows, until the end |
+
+A group: a byte for the layer (0 to 2), a byte for the group (0 to 59), 16 bits for the number of runs; then the length of each run, a byte each, and the colours, 16 bits each. Both lists are filled up to 4 bytes.
+With 0 runs, the 6,400 dots come as they are.
+
+## A file to the SD card
+
+For [`display/file.c`](../display/file.c), display 01-95 or later. [`viewer/sdcard.py`](../viewer/sdcard.py) does all of it: `sdcard.py FT-710_xxx_Vnnnn.SFL`.
+
+Ask with bit 14 of the look bits until the answer says the radio listens. From then on, instead of messages, repeat the same frame without gaps until the answer has its number; then the next one. 16,404 bytes, little-endian:
+
+| Word | Contents |
+|---|---|
+| 0 | the letters `FILE` |
+| 1 | bits 0..7 command, 8..15 number (1 to 255, different from the last), 16..31 bytes of data |
+| 2 | argument |
+| 3, 4 | sum of words 1, 2 and the data; sum of its running sums |
+| 5... | 16,384 bytes of data, zeros after the end |
+
+| Command | Argument | Data |
+|---|---|---|
+| 1 open | size of the file | its name |
+| 2 write | where this piece goes | the piece |
+| 3 close | 0 | the two sums of the whole file. The radio reads it back from the card before it answers |
+| 4 remove | 0 | the name |
+| 5 leave | 0 | none |
+
+The answer is 8 bytes after `RC03`: number of the last frame done, error, mode (0 not listening) and a zero byte; then the bytes written or checked, 32 bits.
+Errors: 1 name not allowed, 2 no card or no such file, 3 out of order, 4 cannot be written, 5 what is on the card is different, 6 silence for 5 s. After an error the file is removed.

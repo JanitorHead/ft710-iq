@@ -49,7 +49,16 @@ announced 56 words early, and the full queue overwrites its own end. **Spans to 
 
 The bench had never stopped the stream. Now it does (`OFFS=20 PER=150 bash fpga/bench.sh`): every run of samples was wrong before the fix, none is after it. Fixed in v13 before it was ever flashed.
 
+## Display 01-94: rubbish instead of the screen
+
+Every simulation was right, and on the radio the USB link gave nothing but 827 kB/s of memory. The radio itself worked well.
+
+An update restarts the display without cutting its power, so the RAM keeps what was there. The relay knew that it had started by a mark in RAM, and 01-93 had left the same mark in the same place: 01-94 skipped its own start and the DMA
+took its addresses from old data. A power cut of ten seconds cured it. Since 01-95 the mark is in the part of the program that each start loads again from flash, and a simulation starts with the RAM of the version before (`timed.py --stale`).
+
 ## Lessons for the next person
+
+- RAM is not empty after an update. Test the start with what the last version left in it.
 
 - Verilator 5.055 simulates this circuit wrongly. 5.006 gets it right; the sign is that the UART answers `r010437`.
 - Test turning it off and on again, many times, not only turning it on.

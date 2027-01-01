@@ -80,7 +80,7 @@ Three bugs passed every simulation and showed up on the radio. [`audit.py`](../f
 
 ## The display relay: `display/relay.c`
 
-About 1 KB added after the end of the image, four changed instructions and a larger stack for one task:
+7,800 bytes added after the end of the image with everything below, five changed instructions and a larger stack for one task:
 
 | Address | Before | Now |
 |---|---|---|
@@ -88,6 +88,7 @@ About 1 KB added after the end of the image, four changed instructions and a lar
 | `0x201121A4` | `b pclink_tx_dma_start` | `b on_pc_frame` |
 | `0x20112300` | `bl itron_dly_tsk`, in the loop of `task_spi_slave` | `bl on_task` |
 | `0x2013313C` | `b dmac5_enable` | `b on_sdr_rearm` |
+| `0x2013056C` | `bl itron_tslp_tsk`, in the loop that draws | `bl on_drawn` |
 | `0x20165564` | stack of `task_spi_slave`: 256 bytes | 1,024 |
 
 **Nothing is copied.** One DMA writes the FPGA's frames into a ring of 32 (`0x605E1000`, 74 ms) and another reads them from there to the PC. The interrupts only move pointers. This is not elegance:
@@ -106,18 +107,36 @@ so every 10 ms the relay's task finds 32 bytes that arrived together, takes them
 
 **Then it calls Yaesu's own functions:** those of the USB mouse (`mouse_set_down`, `mouse_set_up`), of the front keys (`mainlink_send_key`) and of the knobs (`mainlink_renc_event`). The radio cannot tell the difference, so every menu works.
 
-**What the radio refuses, whatever the PC sends:** TUNE, MOX, PTT and power, and FUNC on the menu line FIRMWARE UPDATE. A message must arrive twice in a row, with a checksum. If the PC goes silent for 0.2 s,
+**What the radio refuses, whatever the PC sends:** TUNE, MOX, PTT and power, and FUNC on the menu line FIRMWARE UPDATE. **That last one is not a lock:** a touch on the same line, then on UPDATE and OK, does start an update from the PC. A message must arrive twice in a row, with a checksum. If the PC goes silent for 0.2 s,
 whatever it held is let go. One way to transmit remains: the screen can play a voice or CW memory, as a finger can.
 
 The message is in [Stream format](stream-format.md#orders-to-the-panel).
 
+## The screen over USB: `display/screen.c`
+
+The link has no room for the picture: one layer takes a second. So the CPU compares the 180 groups of 8 rows with what it sent before, and packs only the ones that changed.
+
+**It works in time nobody wants.** The kernel has an idle hook that Yaesu leaves empty; the comparing and packing is done there, so no task or interrupt waits for it. The task that draws can leave no idle time at all,
+so while the PC looks, and only then, it rests up to 10 ms after a picture. In simulation the radio's own screen goes from 50 to 37 pictures a second meanwhile.
+
+**The three layers go apart** and the PC puts them together with the transparency the video controller uses, as Yaesu's own screen shots do.
+
+## Files to the SD card: `display/file.c`
+
+To install an update the card had to go to the PC and back each time. The same wire that carries the touches can carry the file:
+
+- **A DMA that Yaesu only uses in its factory test** (channel 10) takes what the PC sends, two frames and a bit. The PC repeats each frame, so one whole copy is always there, starting at any bit.
+- **The task that draws writes it** with the functions of Yaesu's screen shots, one frame each time.
+- **It is read back.** At the end the radio reads the whole file from the card and compares two sums with the PC's. If they differ, or the PC goes silent for 5 s, it removes the file.
+- **Only `FT-710_*.SFL` in the folder `FT-710`.** Nothing is installed by this: FIRMWARE UPDATE is still a choice on the radio, and Yaesu's updater checks the file again.
+
 ### Merging with other firmware
 
 - **MAIN and IFDSP are not touched**, so changes there do not conflict.
-- **Other display firmware uses the same free space.** `display/build.py --image YOURS.bin` puts the relay after the end of your image and stops with an error if one of the four hooks is already changed.
+- **Other display firmware uses the same free space.** `display/build.py --image YOURS.bin` puts the relay after the end of your image and stops with an error if one of the five hooks is already changed.
   To take only the panel, call `remote()` every 10 ms from any task and leave the rest out.
   If your code keeps variables after its own end, choose another address with `--at`. What has been tested is that it builds and refuses correctly, not a radio with two modifications.
-- **RAM in use:** `0x605E1000` to `0x605F3FFF`, right after the SD card's cluster map. In the boot emulator nothing else touches it.
+- **RAM in use:** `0x605E1000` to `0x605FFFFF`, right after the SD card's cluster map, and `0x2043C000` to `0x2043FFFF`: an image must end before that. In the boot emulator nothing else touches it.
 - **The FPGA image stands alone.** With stock display firmware it behaves like the original, because the stream is off until register `0x2E` turns it on.
 
 ## Limits

@@ -3,7 +3,7 @@
 > [!WARNING]
 > You can end up with a radio that neither receives nor transmits. Nobody here can fix it for you. This has been done on **one** radio.
 
-The patches for FPGA v13 and display 01-93 are in [`patches/`](../patches/). They have run on that radio for some hours, not for a year. Read this page first and judge the risk.
+The patches for FPGA v13 and display 01-95 are in [`patches/`](../patches/). v13 has run on that radio for some days and 01-95 for **hours**. Read this page first and judge the risk.
 
 ## What can go wrong
 
@@ -42,16 +42,18 @@ The patches hold only what changes, not Yaesu's firmware. You make the files for
 ```
 git clone https://github.com/Reid-n0rc/FT-710_Firmware upstream      # its tools read and write the update files
 python3 patch.py apply YAESU_DOWNLOAD.zip patches/FT-710_SDR_V0193.patch card/
-python3 patch.py apply YAESU_DOWNLOAD.zip patches/FT-710_DISPLAY_V0193.patch card/
+python3 patch.py apply YAESU_DOWNLOAD.zip patches/FT-710_DISPLAY_V0195.patch card/
 ```
 
-Display 01-93 also works on its own with Yaesu's FPGA, and gives the screen, keys and knobs from the PC. That has been simulated, not tried on a radio.
+Display 01-95 also works on its own with Yaesu's FPGA, and gives the screen, files to the SD card, keys and knobs from the PC. That has been simulated, not tried on a radio.
 
 1. Have Yaesu's original files for **exactly** MAIN V01-12, DISPLAY V01-08 and SDR V01-04 on another card, and a backup of your settings.
 2. A steady power supply. **Disconnect the antenna and do not touch any control:** with a moving S-meter the update failed at once with `UPDATE ERROR` and nothing written. With the antenna off, it worked.
+   Turning the RF gain down to zero (CAT `RG0000;`) also keeps the meter still, with the antenna on: 01-94 and 01-95 went in that way.
 3. Tick only the files you are changing. The FPGA and display images of one release go together.
 4. Our files are named `V019x`, above Yaesu's numbers. With both in the folder the radio picks ours, so to go back leave only Yaesu's.
-5. Check reception before anything else. Make the first transmission at low power into a dummy load.
+5. From 01-95 on, the next files can go in [over USB](../README.md#the-sd-card-stays-in-the-radio), without taking the card out.
+6. Check reception before anything else. Make the first transmission at low power into a dummy load.
 
 ## Key combinations at power-up
 

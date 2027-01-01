@@ -1,10 +1,11 @@
-"""The radio's screen, keys and knobs in a window (display/remote.c in the radio). The picture comes from a capture card on the radio's DVI socket, if there is one.
+"""The radio's screen, keys and knobs in a window (display/remote.c in the radio). The picture comes over the same USB cable (display/screen.c), or from a capture card on the
+radio's DVI socket.
 Click = finger on the screen; wheel = FUNC knob. The radio does not accept TUNE, MOX or PTT from here, but its screen can play a voice or CW memory, which transmits."""
 import collections, glob, subprocess, threading, time
 from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QVBoxLayout, QWidget
-import remote
+import remote, screen
 
 HOLD = .08            # s that each state lasts at least: the radio looks every 10 ms and wants it twice, and one read of the USB bridge takes 20
 ROWS = (("FUNC", "BAND", "MODE", "QMB", "AB", "VM", "MV", "SPLIT"), ("DSP", "STEP", "FINE", "NAR", "NB", "DNR", "CLAR", "ZIN"))
@@ -13,7 +14,7 @@ ZONES = [(0, 10, 280, 80, "meter"), (282, 10, 96, 50, "VFO A"), (382, 10, 104, 5
 
 class Hand:
     """What is being pressed. put() queues states; the timer hands them over one by one, each long enough to be seen."""
-    def __init__(self, send): self.send = send; self.q = collections.deque(); self.now = {}; self.number = 0; self.t = 0.; self.least = HOLD; self.timer = QTimer(); self.timer.timeout.connect(self.step); self.timer.start(10)
+    def __init__(self, send): self.send = send; self.q = collections.deque(); self.now = {}; self.number = 0; self.t = 0.; self.least = HOLD; self.look = None; self.told = 0; self.timer = QTimer(); self.timer.timeout.connect(self.step); self.timer.start(10)       # look: a function that says what to ask of display/screen.c
     def put(self, **k):
         if self.q and self.q[-1].get("down") and k.get("down") and "hold" not in self.q[-1]: self.q[-1] = k      # the finger moves: only the last place matters
         else: self.q.append(k)
@@ -24,20 +25,23 @@ class Hand:
         """From catport.py: states with their "hold", the seconds each must last."""
         for s in states: self.turn(s["knob"], s["steps"]) if "knob" in s else self.q.append(dict(s))
     def step(self):
-        if self.q and time.monotonic() - self.t >= self.least: k = self.q.popleft(); self.least = k.pop("hold", HOLD); self.now = {"number": self.number, **k}; self.t = time.monotonic(); self.send(remote.message(**self.now))
-    def let_go(self): self.q.clear(); self.least = HOLD; self.now = {}; self.send(remote.message(number=self.number))
+        if self.q and time.monotonic() - self.t >= self.least: k = self.q.popleft(); self.least = k.pop("hold", HOLD); self.now = {"number": self.number, **k}; self.t = time.monotonic(); self.say()
+        elif (self.look() if self.look else 0) != self.told: self.say()
+    def say(self): self.told = self.look() if self.look else 0; self.send(remote.message(**{"number": self.number, **self.now}, look=self.told))
+    def let_go(self): self.q.clear(); self.least = HOLD; self.now = {}; self.say()
 
 class Screen(QWidget):
     picture = Signal(object)
-    def __init__(self, hand): super().__init__(); self.hand = hand; self.im = None; self.finger = False; self.proc = None; self.turned = 0; self.setMinimumSize(400, 240); self.picture.connect(self.show_picture)
+    def __init__(self, hand): super().__init__(); self.hand = hand; self.im = None; self.finger = False; self.proc = None; self.radio = None; self.turned = 0; self.setMinimumSize(400, 240); self.picture.connect(self.show_picture)
     def sizeHint(self): return self.minimumSize() * 2
     def box(self): w = min(self.width(), self.height() * 5 // 3); h = w * 3 // 5; return QRect((self.width() - w) // 2, (self.height() - h) // 2, w, h)
     def at(self, p): b = self.box(); return min(max(int((p.x() - b.x()) * 800 / b.width()), 0), 799), min(max(int((p.y() - b.y()) * 480 / b.height()), 0), 479)
     def show_picture(self, im): self.im = im; self.update()
     def source(self, dev):
-        """dev: /dev/videoN or empty."""
-        p, self.proc = self.proc, None; self.im = None; self.update()
+        """dev: "usb", /dev/videoN or empty."""
+        p, self.proc = self.proc, None; self.im = self.radio = None; self.update()
         if p: p.kill(); p.wait()
+        if dev == "usb": self.radio = screen.Screen(); return
         if not dev: return
         p = self.proc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-f", "v4l2", "-input_format", "mjpeg", "-i", dev, "-vf", "fps=15,scale=800:480", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
         def run():
@@ -66,22 +70,29 @@ class Knob(QLabel):
 
 class Panel(QWidget):
     def __init__(self, hand, settings=None):
-        super().__init__(); self.setObjectName("panel"); self.setAttribute(Qt.WA_StyledBackground); self.setWindowTitle("FT-710 screen"); self.hand = hand; self.screen = Screen(self.hand); self.settings = settings; self.keys = {}
+        super().__init__(); self.setObjectName("panel"); self.setAttribute(Qt.WA_StyledBackground); self.setWindowTitle("FT-710 screen"); self.hand = hand; self.can = None; self.screen = Screen(self.hand); self.settings = settings; self.keys = {}
         v = QVBoxLayout(self); v.addWidget(self.screen, 1); g = QGridLayout(); v.addLayout(g)
         for i, row in enumerate(ROWS):
             for j, n in enumerate(row):
                 b = self.keys[n] = QPushButton(NAMES.get(n, n)); b.setFocusPolicy(Qt.NoFocus); b.pressed.connect(lambda n=n: self.hand.put(key=remote.KEYS[n])); b.released.connect(self.hand.put); g.addWidget(b, i, j)
         for j, (n, k) in enumerate((("DIAL  ⟳", remote.DIAL), ("FUNC  ⟳", remote.FUNC), ("STEP  ⟳", remote.STEP))): g.addWidget(Knob(n, k, self.hand), 2, 2 * j, 1, 2)
-        self.pick = QComboBox(); self.pick.addItem("No picture", ""); self.pick.setToolTip("Capture card connected to the radio's EXT-DISPLAY socket"); self.pick.setFocusPolicy(Qt.NoFocus)
+        self.pick = QComboBox(); self.pick.addItem("Picture by USB", "usb"); self.pick.addItem("No picture", ""); self.pick.setToolTip("By USB from the radio itself, or from a capture card connected to its EXT-DISPLAY socket"); self.pick.setFocusPolicy(Qt.NoFocus)
         for d in sorted(glob.glob("/dev/video*")): self.pick.addItem(d, d)
         self.pick.currentIndexChanged.connect(self.choose); g.addWidget(self.pick, 2, 6, 1, 2); self.note = QLabel(); v.addWidget(self.note); self.able(None)
     def choose(self, _=0):
-        self.screen.source(self.pick.currentData() if self.isVisible() else "")
+        self.screen.source(self.pick.currentData() if self.isVisible() else ""); self.ask()
         if self.settings and self.isVisible(): self.settings.setValue("screen", self.pick.currentData())
-    def able(self, yes):
-        """yes: the radio says that it takes orders; None: not known yet."""
-        self.note.setText({True: "", None: "Waiting for the radio", False: "This display firmware does not take orders from the PC: it needs display/remote.c"}[yes]); self.note.setVisible(yes is not True)
+    def able(self, can):
+        """What the radio says that it does: 0 nothing, 1 takes orders, 2 also sends its screen; None: not known yet."""
+        self.can = can; self.ask(); self.note.setText({2: "", 1: "" if self.pick.currentData() != "usb" else "This display firmware does not send its screen: it needs display/screen.c", None: "Waiting for the radio", 0: "This display firmware does not take orders from the PC: it needs display/remote.c"}[can]); self.note.setVisible(bool(self.note.text()))
+    def ask(self): self.hand.look = self.screen.radio.look if self.screen.radio and self.can == 2 else None       # older ones would take it for a finger out of the screen
+    def packet(self, kind, b):
+        """Something of the screen has come from the radio."""
+        if s := self.screen.radio: s.feed(kind, b)
+    def refresh(self):
+        s = self.screen.radio
+        if s and s.new: s.new = False; self.screen.show_picture(screen.picture(s.im))
     def showEvent(self, _):
-        i = self.pick.findData(self.settings.value("screen", "")) if self.settings else 0
+        i = self.pick.findData(self.settings.value("screen", "usb")) if self.settings else 0
         self.pick.blockSignals(True); self.pick.setCurrentIndex(max(i, 0)); self.pick.blockSignals(False); self.choose()
-    def hideEvent(self, _): self.hand.let_go(); self.screen.source("")
+    def hideEvent(self, _): self.screen.source(""); self.ask(); self.hand.let_go()

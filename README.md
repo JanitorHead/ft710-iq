@@ -20,6 +20,8 @@ Raw I/Q over the USB cable it already has, its screen and keys from the PC, and 
 | [Raw I/Q from the receiver](#what-it-looks-like) | the samples behind the scope, without gaps up to a 200 kHz span | modified FPGA and display |
 | [The radio in SDR programs](#the-radio-in-sdr-programs) | SDR++ and others receive 192 kHz of it, as if it were a Hermes-Lite 2 | the above |
 | [Screen, keys and knobs from the PC](#everything-yaesus-cat-leaves-out) | what CAT cannot reach, with the mouse or with new commands | modified display |
+| [The radio's own screen over USB](#the-radios-screen-without-a-capture-card) | the real picture, dot by dot, without a capture card | modified display |
+| [Update files over USB](#the-sd-card-stays-in-the-radio) | the PC puts them on the SD card inside the radio | modified display |
 | [A viewer for the scope](#the-viewer-works-with-a-stock-radio) | the radio's spectrum on a big screen, click to tune | any FT-710 |
 | [The way it was done](docs/how-it-works.md) | the signal path, the FPGA rebuilt with open tools, a boot emulator, the update files | nothing |
 
@@ -168,10 +170,10 @@ venv/bin/python viewer/viewer.py                 # the radio
 ### Everything Yaesu's CAT leaves out
 
 Menus, scope settings, long presses, soft keys: much of this radio can only be reached with a finger. Here the PC has that finger, in two ways.
-Both need display 01-93.
+Both need our display firmware, 01-93 or later.
 
 **With the mouse.** The **Radio screen** button opens the panel: click to touch, wheel for the FUNC knob, and buttons for the front keys, so every menu is within reach of the mouse.
-The picture comes from a capture card on the radio's EXT-DISPLAY socket; without one you get the outline of the touch areas.
+The picture comes over the same USB cable, or from a capture card on the radio's EXT-DISPLAY socket.
 
 ![The radio's screen in a window, with its keys and knobs below](docs/img/panel.webp)
 
@@ -193,8 +195,37 @@ The picture comes from a capture card on the radio's EXT-DISPLAY socket; without
 | `XR;` | `XR1;` if the radio takes these orders |
 
 If the PC goes silent with a finger or a key down, the radio lets go by itself.
-Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FIRMWARE UPDATE menu line (this last part, only tested in simulation).
-The screen can still start a voice or CW memory, and that transmits.
+Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FUNC knob on the FIRMWARE UPDATE menu line.
+**A touch is not stopped:** the screen can still start a voice or CW memory, and that transmits, and it can start a firmware update.
+
+### The radio's screen without a capture card
+
+With display 01-95, the **Radio screen** window shows what the radio shows, menus included, over the cable it already has.
+
+![The FT-710 screen: meter, frequency, scope and waterfall](docs/img/screen_usb.webp)
+
+*Not a photo and not a capture card: the dots of the radio's screen as they came over USB.*
+
+| Measured on the radio | Alone | With the I/Q on |
+|---|---|---|
+| Until the picture is whole | 0.5 s | 2.9 s |
+| Meter and frequency, time between changes | 0.23 s | 1.2 s |
+| Scope, time between changes | 0.38 s | 2.0 s |
+
+With a menu open there is less to send: the meter then changes every 0.08 s. The I/Q fills nearly all of the cable, and the screen takes what is left. The radio's own screen does not flicker while the PC looks, and draws about 15 % fewer scope lines.
+
+A picture from a script: `screen.py PICTURE.png`.
+
+### The SD card stays in the radio
+
+Trying firmware means taking the card to the PC and back every time. With display 01-95 already in the radio, the PC writes the file on the card through the same cable:
+
+```
+python3 viewer/sdcard.py FT-710_DISPLAY_V0195.SFL
+```
+
+On the radio: 4.4 MB in 34 s. The radio reads the file back from the card and compares it. If the PC dies half way, the radio removes the piece by itself after 5 s (tried). It takes only `FT-710_*.SFL`, and **it installs nothing**:
+that is still FIRMWARE UPDATE in the menu, where Yaesu's updater saw the file as `Ready`. The first time, 01-95 itself has to go in with the card.
 
 ## The radio in SDR programs
 
@@ -236,6 +267,8 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 | Something that feeds I/Q to SDR programs | [`viewer/bridge.py`](viewer/bridge.py): a Hermes-Lite 2 in 150 lines, for any source of samples |
 | The dial of a program with TCI | [`viewer/tci.py`](viewer/tci.py): a client in 50 lines, no libraries |
 | A remote panel | [`display/remote.c`](display/remote.c), [`viewer/remote.py`](viewer/remote.py) and [`viewer/catport.py`](viewer/catport.py): touch, keys and knobs from the PC, with a stock FPGA. [Message format](docs/stream-format.md#orders-to-the-panel) |
+| The screen on the PC | [`display/screen.c`](display/screen.c) and [`viewer/screen.py`](viewer/screen.py): only what changed, packed, in the CPU's idle time. [Format](docs/stream-format.md#the-screen) |
+| Files into the radio | [`display/file.c`](display/file.c) and [`viewer/sdcard.py`](viewer/sdcard.py): the SD card written from the PC. [Format](docs/stream-format.md#a-file-to-the-sd-card) |
 | Only a faster link between the FPGA and the display | [`fpga/fast.py`](fpga/fast.py): 8 times faster by changing five lookup tables |
 | Something new in this FPGA, or in another Artix-7 | [`fpga/fabric.py`](fpga/fabric.py), [`fpga/graft.py`](fpga/graft.py) and [`fpga/audit.py`](fpga/audit.py): a router for free wires, a placer, and checks for what a netlist simulation cannot see |
 
@@ -244,6 +277,7 @@ and a line in your README with a link here is appreciated. Fork freely; there is
 Where the experiments stand. The open ones may or may not get done here; take any of them.
 
 - [x] FPGA v13 and display 01-93 on the radio: 200 kHz continuous, recovery from lost bytes, the panel from the PC
+- [x] Display 01-95 on the radio: [its screen over USB](#the-radios-screen-without-a-capture-card) and [update files to the SD card](#the-sd-card-stays-in-the-radio)
 - [x] [The patches](patches/), with [the risks](docs/flashing.md)
 - [x] [The radio in SDR programs](#the-radio-in-sdr-programs), tried with SDR++ and Station Master Pro
 - [ ] [The same with SDR Console, Quisk and others](https://github.com/JanitorHead/ft710-lab/issues/3)
@@ -253,7 +287,6 @@ Where the experiments stand. The open ones may or may not get done here; take an
 
 **Ideas to take further.** Each one says what is known, what it would give and what is in the way:
 
-- [The radio's screen over USB](https://github.com/JanitorHead/ft710-lab/issues/5), without a capture card
 - [500 kHz and 1 MHz without gaps](https://github.com/JanitorHead/ft710-lab/issues/6): send the spectrum, not the samples. The cable itself is nearly full
 - [A finer spectrum on the radio's own screen](https://github.com/JanitorHead/ft710-lab/issues/7): little to gain on 800 pixels
 - [Sound in the viewer, and the last minutes again](https://github.com/JanitorHead/ft710-lab/issues/8): click a signal and hear it, or go back to what went by. Only PC code

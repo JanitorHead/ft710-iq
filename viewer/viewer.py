@@ -365,8 +365,10 @@ class Main(QMainWindow):
             if self.rec: self.rec.write(b)
             iq = []
             for u in cut.feed(b):
-                if u[0] != "fpga" and u[1] == last: continue            # the radio repeats the block until it has another
-                last = u[1] if u[0] != "fpga" else last; self.q.append(u)
+                if u[0] in ("block", "status"):
+                    if u[1] == last: continue                           # the radio repeats the block until it has another
+                    last = u[1]
+                self.q.append(u)
                 if u[0] == "fpga": iq.append(u[1])
             if (b := self.bridge) and (fr := self.v.frame): b.put(iq, 0 if fr.tx else fr.centre, round(125e6 / IQ_RATE[fr.span]))
             self.junk = cut.junk
@@ -495,14 +497,16 @@ class Main(QMainWindow):
     def tick(self):
         rows = []; fr = None; got = False
         while self.q:
-            kind, b = self.q.popleft(); self.count[0] += 1
+            kind, b = self.q.popleft()
+            if kind in ("screen", "torn"): self.panel and self.panel.packet(kind, b); continue
+            self.count[0] += 1
             if kind == "fpga":
                 got = True
                 if self.v.frame: rows += self.sp.iq(b, self.v.frame)
                 continue
             self.last_live = time.monotonic()
             if kind == "status": self.last_trace = self.last_trace or self.last_live
-            if (can := b[192 if kind == "status" else 3104:][:4] == b"RC01") != self.said: self.said = can; self.panel and self.panel.able(can)
+            if (can := {b"RC01": 1, b"RC02": 2, b"RC03": 2}.get(b[192 if kind == "status" else 3104:][:4], 0)) != self.said: self.said = can; self.panel and self.panel.able(can)
             new = Frame(b[4:155]) if kind == "status" else Frame(b[2916:3067], b[:850])
             if not new.sane: self.odd += 1; continue
             fr = self.v.frame = new
@@ -511,6 +515,7 @@ class Main(QMainWindow):
                 if not self.hires.isChecked(): self.again = 0
             self.watch(fr)
             if fr.trace is not None: rows += self.sp.trace(fr)
+        if self.panel: self.panel.refresh()
         if fr:
             f = "%d.%03d.%03d" % (fr.freq // 10 ** 6, fr.freq // 1000 % 1000, fr.freq % 1000); m = fr.mode + ("  TX" if fr.tx else "")
             if (f, m) != (self.dial.text(), self.mode.text()): self.dial.setText(f); self.mode.setText(m); self.dial.setProperty("tx", fr.tx); self.dial.style().polish(self.dial); self.setWindowTitle("FT-710  %s %s" % (f, m)); self.v.update()

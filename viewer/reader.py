@@ -26,10 +26,11 @@ class Ft4222:
         if s: raise RuntimeError("%s failed (status %d)" % (name, s))
     def read(self, n, say=None):
         """n bytes; say: 16 bytes that go to the radio meanwhile, over and over."""
-        b = C.create_string_buffer(n)
-        if say: self.call("FT4222_SPIMaster_SingleReadWrite", self.h, b, say * (n // 16), n, C.byref(self.n), 0)
-        else: self.call("FT4222_SPIMaster_SingleRead", self.h, b, n, C.byref(self.n), 0)
-        return b.raw[:self.n.value]
+        if say: return self.swap(say * (n // 16))
+        b = C.create_string_buffer(n); self.call("FT4222_SPIMaster_SingleRead", self.h, b, n, C.byref(self.n), 0); return b.raw[:self.n.value]
+    def swap(self, out):
+        """As many bytes as go to the radio."""
+        b = C.create_string_buffer(len(out)); self.call("FT4222_SPIMaster_SingleReadWrite", self.h, b, out, len(out), C.byref(self.n), 0); return b.raw[:self.n.value]
     def close(self): self.lib.FT4222_UnInitialize(self.h); self.lib.FT_Close(self.h)
 
 if __name__ == "__main__":

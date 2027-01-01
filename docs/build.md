@@ -19,14 +19,14 @@ Only needed to change the FPGA or the display code. The viewer needs none of it.
 | Every sample, whole chip, real clock ratio | `bash fpga/test_samples.sh out/v13` |
 | At power-up, every pin like the original | `bash fpga/test_powerup.sh out/v13` |
 | Yaesu's updater on the modified image | `bash fpga/test_update.sh out/v13` |
-| Display image and its timing tests | `bash display/test_timing.sh`. It needs `out/display/status.bin`: the 151 status bytes of any frame of a radio |
+| Display image and its timing tests, with files to the SD card | `bash display/test_timing.sh`. It needs `out/display/status.bin`: the 151 status bytes of any frame of a radio |
 | Display boot, original and modified | `tools/venv/bin/python display/test_boot.py 150 1 2` |
 | Relay after somebody else's display image | `tools/venv/bin/python display/build.py --image THEIRS.bin` |
 | Update files, checked with the rules of the radio's updater | `bash make_sfl.sh out/v13/iq.bin` |
 | Patch without a byte of Yaesu's, and back | `python3 patch.py` |
-| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py`, `test_bridge.py` |
+| Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py`, `test_screen.py`, `test_sdcard.py`, `test_bridge.py` |
 
-v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-93, `001cf9c6eaac795257ed5f1641c9f0b56b2f7df547f06405f7967c1939968273`.
+v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-95, `c44ccd55f9dbc407f392177e3a5b5885ff789f8673da78a1d4b525d67300aa1d`.
 
 ## On a radio
 
@@ -42,8 +42,8 @@ v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee
 |---|---|
 | `viewer/` | viewer, USB reader, decoder, and their tests |
 | `fpga/` | the circuit, its bench, the tools that graft it, the simulators of the whole chip |
-| `display/` | the relay, the remote panel, their build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
+| `display/` | the relay, the remote panel, the screen and files over USB, their build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
 | `radio/` | tools for a real radio |
-| `patches/` | FPGA v13 and display 01-93 for `patch.py apply`, and a change our simulations need in Reid-n0rc's repository |
+| `patches/` | FPGA v13 and display 01-95 for `patch.py apply`, and a change our simulations need in Reid-n0rc's repository |
 
 **Never commit** firmware, `.SFL` files, images or netlists. `.gitignore` and a check on every push help with that.

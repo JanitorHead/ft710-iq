@@ -3,13 +3,14 @@
    The SPI bridge writes one byte for each one it reads, and that wire (MOSI) reaches the CPU; Yaesu uses it in a factory test only. The receiver has 32
    bytes and stops when they are full, so every 10 ms there are 32 bytes that came together. The PC repeats the same 16-byte message all the time: one
    whole copy is always in them, at any bit. No interrupt, no DMA.
-   Message, four little-endian words: "R710" | x, y, bit 31 = finger down | key code, knob << 16, steps << 24 | number, check << 8.
+   Message, four little-endian words: "R710" | x, y << 16, bit 31 = finger down | key code, knob << 16, steps << 24 | number, check << 8.
+   In the bits those leave free, 6 and 6 and 6 of them, what screen.c is asked for: word 1 at 10 and 25, word 2 at 10.
    It is a state, not an event: what is pressed stays pressed while the messages say so, and is let go 0.2 s after they stop coming. A knob turns once for
    each new number. A message counts when it has come twice in a row.
    The events go through the firmware's own functions for the USB mouse, the front keys and the knobs.
    Not accepted from the PC: TUNE, MOX, PTT and power, and FUNC on the menu line FIRMWARE UPDATE. The screen can still start a transmission by itself: a voice or CW memory. */
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
-struct remote { u32 on, a, b, c, quiet, key, held, down, number, count; };
+struct remote { u32 on, a, b, c, quiet, key, held, down, number, count, look; };
 #define R ((volatile struct remote *)0x605F3100u)       /* after relay.c's state, in the same free RAM */
 #define SPDR0 (*(volatile u8 *)0xE800C804)
 #define SPSR0 (*(volatile u8 *)0xE800C803)              /* bit 0: overrun; it receives nothing until it is cleared */
@@ -28,7 +29,8 @@ static int allowed(u32 k) {                             /* 0x303 NB .. 0x312 DSP
     volatile u8 *l = SCREEN + 0x11C + 45u * (SCREEN[0x9C] & 15); return !(l[0] == 'F' && l[1] == 'I' && l[2] == 'R' && l[3] == 'M');
 }
 static void apply(u32 a, u32 b, u32 n) {
-    u32 k = b & 0xFFFF, x = a & 0xFFFF, y = a >> 16 & 0x7FFF; u8 id = b >> 16 & 255, e[8] = { id, b >> 24, 0, 0, 0 };
+    u32 k = b & 0x3FF, x = a & 0x3FF, y = a >> 16 & 0x1FF; u8 id = b >> 16 & 255, e[8] = { id, b >> 24, 0, 0, 0 };
+    R->look = (a >> 10 & 63) | (a >> 25 & 63) << 6 | (b >> 10 & 63) << 12;
     if (a >> 31 && x < 800 && y < 480) { mouse_set_down(x, y); R->down = 1; } else if (R->down) { mouse_set_up(); R->down = 0; }
     if (k != R->key) {
         if (R->key) mainlink_send_key(R->key, 0);
@@ -36,10 +38,12 @@ static void apply(u32 a, u32 b, u32 n) {
     } else if (k && ++R->held == 100) mainlink_send_key(k, 2);                                  /* a second: the long press */
     if (n != R->number) { R->number = n; if (id >= 1 && id <= 3 && e[1]) mainlink_renc_event(e); }
 }
+int file_busy(void);                                    /* file.c */
 void remote(void) {
     u32 w[8], v = 0;
     if (R->on != 0x30313752) { for (u32 i = 1; i < sizeof(struct remote) / 4; i++) ((volatile u32 *)R)[i] = 0; R->quiet = 99; R->on = 0x30313752; }
-    REPLY[0] = 0x31304352; REPLY[1] = R->count;                                                 /* "RC01": this module is here; messages accepted */
+    REPLY[0] = 0x33304352; REPLY[1] = R->count;                                                 /* "RC03": this module is here, with screen.c and file.c (RC02: without file.c; RC01: without both); messages accepted */
+    if (file_busy()) return;                            /* what comes now is a file */
     if ((SPBFDR0 & 63) >= 32) {
         for (u32 i = 0; i < 8; i++) { u32 t = 0; for (u32 j = 0; j < 4; j++) t = t << 8 | SPDR0; w[i] = t; }
         u8 s = SPSR0; if (s & 1) SPSR0 = s & ~1;
