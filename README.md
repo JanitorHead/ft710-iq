@@ -201,7 +201,7 @@ venv/bin/python viewer/sdcard.py FT-710_DISPLAY_V0195.SFL
 > [!WARNING]
 > **Tested on one radio.** An FPGA image that does not start cannot be repaired from the SD card: it needs the radio opened and a JTAG adapter, and nobody here has tried that. Read **[Flashing and risks](docs/flashing.md)** before thinking of it.
 
-- [`patches/`](patches/) holds only what changes, not Yaesu's firmware. `patch.py` makes the update files from Yaesu's own download, and stops if it is not exactly MAIN V01-12, DISPLAY V01-08 and SDR V01-04.
+- [`patches/`](patches/) holds only what changes, not Yaesu's firmware. `patch.py` makes the update files from Yaesu's own download, and stops if it is not the exact version: DISPLAY V01-08 and SDR V01-04, for a radio with MAIN V01-12.
 - **At power-up the radio is stock.** The I/Q is turned on by CAT and off by power-off.
 - **It has transmitted:** up to 50 W in CW and 25 W in SSB, on seven bands from 80 to 10 m. [Its harmonics have not been measured](https://github.com/JanitorHead/ft710-lab/issues/2).
 
