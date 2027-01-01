@@ -1,4 +1,4 @@
-"""The radio for SDR programs, over the network. It answers like a Hermes-Lite 2 (openHPSDR protocol 1, UDP 1024), which SDR++, SDR Console, Quisk, SparkSDR and many more already know:
+"""The radio for SDR programs, over the network. It answers like a Hermes-Lite 2 (openHPSDR protocol 1, UDP 1024), which SDR++ and many more already know:
 they find "a Hermes-Lite 2" and get 48, 96, 192 or 384 kHz of I/Q with 24 bits. The radio gives 200 kHz without gaps: 192 covers it, and at 384 the edges are empty.
 
 Receive only: the MOX bit and the transmit samples are thrown away. A program chooses the centre and the width; the viewer moves the window of the radio's scope there, and what is

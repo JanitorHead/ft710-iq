@@ -46,7 +46,7 @@ The MAIN and DSP processors stay as Yaesu made them.
 
 **Where to start**
 
-- *You have an FT-710 and want to try something:* [the viewer](#the-viewer). Nothing in the radio changes.
+- *You have an FT-710 and want a look:* [the viewer](#the-viewer), a demonstration. Nothing in the radio changes.
 - *You write programs or firmware:* [take the pieces](#take-the-pieces). This is what the repository is for.
 - *You are thinking of flashing your radio:* [the modified firmware](#the-modified-firmware), the risks first.
 - *You want to know how it was done:* [how it works](#how-it-works), then the [engineering log](docs/log.md).
@@ -76,7 +76,9 @@ To read it from your own program: [Stream format](docs/stream-format.md).
 
 ## The viewer
 
-One Python program: spectrum, waterfall, click to tune, wheel through the radio's spans, free zoom, and an automatic mode in which the radio's scope follows what you look at.
+**A proof that the data is there, not a program to adopt:** it exists to show what comes out of the radio and to test it. Take its parts for yours.
+
+One Python file and a few modules: spectrum, waterfall, click to tune, wheel through the radio's spans, free zoom, and an automatic mode in which the radio's scope follows what you look at.
 **With an unmodified radio** it shows Yaesu's scope data. With the modified firmware, tick **High resolution** for the I/Q.
 
 ![The viewer with broadcast stations on 50 kHz](docs/img/viewer_bc50.webp)
@@ -89,7 +91,7 @@ venv/bin/python viewer/viewer.py                 # the radio
 ```
 
 - **On the radio,** set **SCU-LAN10** to ON in the menu, or the USB bridge does not appear.
-- **Linux only** for now: the CAT port is opened with `termios`. Your user needs permission for the serial port (group `dialout` or `uucp`) and for the USB bridge:
+- **Linux only.** Your user needs permission for the serial port (group `dialout` or `uucp`) and for the USB bridge:
   ```sh
   echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{idProduct}=="601c", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-ft710-scope.rules
   sudo udevadm control --reload && sudo udevadm trigger
@@ -110,12 +112,12 @@ in 192 kHz without moving the dial, record the band, or decode several signals a
 |---|---|---|
 | [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) | source *Hermes*, 192 kHz, Refresh | on the radio: 15 s of audio recorded without a gap |
 | Station Master Pro | rig *HPSDR P1*, with the address of the PC and port 1024 | on the radio: spectrum and waterfall, no stalls |
-| SDR Console, Quisk, SparkSDR, piHPSDR and others for openHPSDR protocol 1 | *Hermes-Lite 2* | [not tried yet](https://github.com/JanitorHead/ft710-lab/issues/3) |
 
 - **It only receives.** Whatever the program sends to transmit is thrown away.
 - **192 kHz at most.** At 384 the edges are empty.
 - **Link dial** (on at first): tune in the program and the radio goes there. With a program that has a [TCI](https://github.com/ExpertSDR3/TCI) server, the knob of the radio moves the program too, and the mode goes along both ways.
 - One program at a time. Its gain slider works.
+- Others that know the Hermes-Lite 2 (openHPSDR protocol 1) may work. Only these two were tried.
 
 <details>
 <summary><b>Details: the dial, other computers, Station Master Pro</b></summary>
@@ -180,7 +182,7 @@ For one picture from a script, with the viewer closed: `venv/bin/python viewer/s
 ### What the PC can and cannot press
 
 - **Refused by the radio:** TUNE, MOX, PTT and power, which Yaesu's CAT already has, and the FUNC knob on the FIRMWARE UPDATE line.
-- **A touch is not stopped:** the screen can start a voice or CW memory, and that **transmits**, and it can start a firmware update.
+- **A touch is not stopped:** the screen can start a voice or CW memory, and that **transmits**. It can also start a firmware update, and that is left open on purpose: with the SD card written from the PC, a new version goes in without getting up.
 - If the PC goes silent with a finger or a key down, the radio lets go by itself.
 
 ## The SD card stays in the radio
@@ -265,7 +267,7 @@ It may or may not get done here. Take any of them; each one says what is known a
 
 | | |
 |---|---|
-| **To try or measure** | [harmonics when transmitting](https://github.com/JanitorHead/ft710-lab/issues/2), it takes a spectrum analyser · [SDR Console, Quisk and others](https://github.com/JanitorHead/ft710-lab/issues/3) · [the viewer on Windows and macOS](https://github.com/JanitorHead/ft710-lab/issues/4) |
+| **To measure** | [harmonics when transmitting](https://github.com/JanitorHead/ft710-lab/issues/2): it takes a spectrum analyser |
 | **To improve** | [a faster picture of the screen over USB](https://github.com/JanitorHead/ft710-lab/issues/5) · [500 kHz and 1 MHz without gaps](https://github.com/JanitorHead/ft710-lab/issues/6) |
 | **Ideas** | [a finer spectrum on the radio's own screen](https://github.com/JanitorHead/ft710-lab/issues/7) · [sound in the viewer, and the last minutes again](https://github.com/JanitorHead/ft710-lab/issues/8) · [less power supply noise with the I/Q](https://github.com/JanitorHead/ft710-lab/issues/9) |
 
