@@ -20,7 +20,7 @@ Raw I/Q over the USB cable it already has, its screen and keys from the PC, and 
 | [Raw I/Q from the receiver](#what-it-looks-like) | the samples behind the scope, without gaps up to a 200 kHz span | modified FPGA and display |
 | [The radio in SDR programs](#the-radio-in-sdr-programs) | SDR++ and others receive 192 kHz of it, as if it were a Hermes-Lite 2 | the above |
 | [Screen, keys and knobs from the PC](#everything-yaesus-cat-leaves-out) | what CAT cannot reach, with the mouse or with new commands | modified display |
-| [The radio's own screen over USB](#the-radios-screen-without-a-capture-card) | the real picture, dot by dot, without a capture card | modified display |
+| [The radio's own screen over USB](#the-radios-screen-without-a-capture-card) | the real picture, dot by dot, without a capture card. **Slow:** 2 to 4 changes a second | modified display |
 | [Update files over USB](#the-sd-card-stays-in-the-radio) | the PC puts them on the SD card inside the radio | modified display |
 | [A viewer for the scope](#the-viewer-works-with-a-stock-radio) | the radio's spectrum on a big screen, click to tune | any FT-710 |
 | [The way it was done](docs/how-it-works.md) | the signal path, the FPGA rebuilt with open tools, a boot emulator, the update files | nothing |
@@ -202,6 +202,10 @@ Not accepted, whatever the PC sends: TUNE, MOX, PTT and power, which Yaesu's CAT
 
 With display 01-95, the **Radio screen** window shows what the radio shows, menus included, over the cable it already has.
 
+> [!NOTE]
+> **It is slow for now.** Good for menus, settings and a look from another room; not for tuning by eye or following the waterfall. For that, a capture card still wins, or the viewer's own spectrum.
+> [What could make it faster](https://github.com/JanitorHead/ft710-lab/issues/5) is open.
+
 ![The FT-710 screen: meter, frequency, scope and waterfall](docs/img/screen_usb.webp)
 
 *Not a photo and not a capture card: the dots of the radio's screen as they came over USB.*
@@ -287,6 +291,7 @@ Where the experiments stand. The open ones may or may not get done here; take an
 
 **Ideas to take further.** Each one says what is known, what it would give and what is in the way:
 
+- [A faster picture of the radio's screen over USB](https://github.com/JanitorHead/ft710-lab/issues/5): it works, at 2 to 4 changes a second
 - [500 kHz and 1 MHz without gaps](https://github.com/JanitorHead/ft710-lab/issues/6): send the spectrum, not the samples. The cable itself is nearly full
 - [A finer spectrum on the radio's own screen](https://github.com/JanitorHead/ft710-lab/issues/7): little to gain on 800 pixels
 - [Sound in the viewer, and the last minutes again](https://github.com/JanitorHead/ft710-lab/issues/8): click a signal and hear it, or go back to what went by. Only PC code
