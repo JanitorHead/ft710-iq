@@ -25,6 +25,7 @@ Without that FPGA there is no reception, scope or transmission. The JTAG way (lo
 - Yaesu's own update sequence was simulated on the modified image, cold and after using the fast link: it erases, writes and verifies Yaesu's blocks correctly. Three blocks of 537 were simulated.
 - **On the radio**, modified images have been replaced by newer ones from the SD card several times (v8 to v13). Going back to Yaesu's own image has been simulated, not done.
 - **It transmits on the radio:** FPGA v13, CW up to 50 W and SSB up to 25 W, on seven bands from 80 to 10 m. Power, SWR and ALC read as usual, and distant receivers saw a clean signal down to about 30 dB below it.
+  With display 01-95, CW up to 50 W on 80 and 40 m, with the I/Q and the screen over USB on all the time: neither stopped.
 - The boot code, the bank switching and the updater of the display are byte for byte Yaesu's.
 - The new code does nothing until register `0x2E` turns the stream on.
 

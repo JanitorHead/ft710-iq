@@ -37,6 +37,7 @@ SPSR002E;          -> SPSR6001;
 > `SPSW` reaches **every** register of the FPGA, the transmit ones included, and nothing checks the value. Write `0x2E` and nothing else unless you know what you are doing.
 
 Send the value that fits each span. Which span and centre the scope has is the radio's business (`SS05`, `SS06`, `FD002`), and the status says it.
+The radio ignores a start (`FD002`) that is not in the same band segment as the dial. Segments change just above 2, 4 and 8 MHz, among others.
 
 ## Units
 
