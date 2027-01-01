@@ -31,7 +31,12 @@ for f in fr: k = int(rng.integers(5, 1690)); ok += stream.repair(f[:k] + b"\xff"
 two = 0
 for f in fr: k, q = sorted(rng.integers(5, 1690, 2)); two += stream.repair(f[:k] + b"\xff" + f[k:q] + b"\xff" + f[q:]) == f
 assert two >= 230, two; print("with two: %d of 256" % two)
+assert all(stream.repair(f + bytes(j)) == f for f in fr[:64] for j in (1, 2, 3)), "bytes after a whole frame"
 assert ok >= 250, ok; print("filler byte inside a frame: %d of 256 repaired exactly" % ok)
+near = 0
+for f in fr:
+    k = int(rng.integers(5, 1690)); g = stream.repair(f[:k] + bytes([int(rng.integers(0, 256))]) + f[k:]); near += sum(a != b for a, b in zip(f, g)) < 30
+assert near >= 215, near; print("any other byte inside: %d of 256 repaired but for 30 bytes" % near)
 g = V.Sim(True); st = bytearray(1184); st[160:164] = b"IQ30"; st[-16:] = stream.TAIL; z = .2 * np.exp(2j * np.pi * .013 * np.arange(188 * 512)); whole = np.frombuffer(b"".join(g.frame(z[188 * k:188 * k + 188], True) for k in range(512)) * 2, np.uint8)
 def split(k): c = whole[1700 * k + 1234:1700 * k + 2935].astype(int); return ((c[:-1] << k % 7 + 1 | c[1:] >> 7 - k % 7) & 255).astype(np.uint8).tobytes()      # DISPLAY out of step: each piece starts in the middle of a frame and some bits off
 u = stream.Units(); wire = b"".join(b"".join(split(4 * i + j) for j in range(4)) + bytes(st) for i in range(106)); good = b"".join(whole[6800 * i:6800 * i + 6800].tobytes() + bytes(st) for i in range(20)); t = time.process_time(); k = 0

@@ -38,12 +38,17 @@ def mend(f):
         low = np.uint64((1 << 8 * j) - 1); y = w & low | v & ~low & m; k = np.flatnonzero((a + y & m ^ (b + y * x & m)) == c)
         if len(k): k = 12 + 4 * int(k[0]) + j; return f[:k] + f[k + 1:]
 def repair(f):
-    """A frame longer than 1,700 bytes: the radio's transmitter ran dry and FF bytes got into it. Take out, one by one, the FF that leaves the most sensible words."""
+    """A frame longer than 1,700 bytes. Either the bytes too many come after a whole frame, as with the screen on the link too; or the radio's transmitter ran dry and they got into it, most of them FF.
+    Take out, one by one, the one that leaves the most sensible words: the last one, an FF, or where the exponents of the words stop making sense unless they are read one byte later."""
     import numpy as np
     def sense(k):
         w = words(f[:k] + f[k + 1:])[0]; e = (w >> np.uint64(32)).astype(int); m = (w & np.uint64(0xFFFFE)) == 0xA5C3E; d = e[e < 15]; return 5 * int((m & (e == 15)).sum()) - 20 * int((~m & (e == 15)).sum()) - int(np.abs(np.diff(d)).sum())
+    first = 0 if header(f, 0, False) else 850; n = (1696 - first) // 9 * 2; at = first + np.arange(n) * 9 // 2
     while len(f) > 1700:
-        c = [k for k in range(4 if header(f, 0, False) else 854, len(f)) if f[k] == 0xFF and f[k - 1] != 0xFF]; k = max(c, key=sense) if c else len(f) - 1; f = f[:k] + f[k + 1:]
+        d = np.frombuffer(f, np.uint8); e = [np.where(np.arange(n) % 2, d[at + k] & 15, d[at + k] >> 4).astype(int) for k in (0, 1)]; usual = np.bincount(np.concatenate(e)).argmax(); cost = [np.minimum(np.abs(x - usual), 8) ** 2 for x in e]
+        if not any(f[1697:1700]) and cost[0][-20:].sum() < 40: return f[:1700]      # it ends where it should, and its last words make sense
+        q = int(at[np.argmin(np.cumsum(cost[0]) - np.cumsum(cost[1]))]); c = [len(f) - 1, *(k for k in range(first + 4, len(f)) if f[k] == 0xFF and f[k - 1] != 0xFF), *range(max(first + 4, q - 4), min(q + 14, len(f)))]
+        k = max(c, key=sense); f = f[:k] + f[k + 1:]
     return f
 
 class Units:
@@ -57,6 +62,7 @@ class Units:
             if header(b, p, False) or header(b, p + 850, True):
                 k = 1700                                                # it ends in zeros: with j bytes too many, j of them come after it
                 k += next((j for j in (1, 2, 3) if b[p + 1700:p + 1700 + j] == bytes(j) and not start(b, p + 1700) and (b[p + 1700 + j] == 0xFF or start(b, p + 1700 + j))), 0)
+                if k == 1700 and any(b[p + 1697:p + 1700]): k += next((j for j in (1, 2, 3) if not any(b[p + 1697 + j:p + 1700 + j])), 0)      # its zeros come later: bytes too many inside
                 self.mended += k > 1700; out.append(("fpga", b[p:p + 1700] if k == 1700 else repair(b[p:p + k])))
             elif b[p + 1168:p + 1184] == TAIL and b[p + 160:p + 164] == b"IQ30": out.append(("status", b[p:p + 1184])); k = 1184
             elif b[p + 4080:p + 4096] == TAIL and b[p + 850:p + 1690] == bytes(840) and b.find(b"IQ30", p, p + 4096) in (-1, p + 3072): out.append(("block", b[p:p + 4096])); k = 4096      # otherwise: a status block after something unrecognised

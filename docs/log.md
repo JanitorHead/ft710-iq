@@ -64,6 +64,9 @@ took its addresses from old data. A power cut of ten seconds cured it. Since 01-
 - **The radio did have time.** It draws 25 pictures a second. 01-97 sent less than 01-96 and was slower without the I/Q, 19 pictures of the scope instead of 27: it looked at more rows than fit between two pictures. The fix was to look less, not to pack faster.
 - **One byte too many.** With the cable full, some packets came with a byte added inside and were thrown away. The check of the packet tells which byte to take out.
 
+**Healthy I/Q was broken on the PC.** With the I/Q and the screen on at the same time, thin lines crossed the whole spectrum, some 25 a second. The radio was right: bytes too many came after whole frames, and the viewer, which only knew of
+bytes inside, took a good one out. No frame was lost, so counting them showed nothing: 253 of 4,352 were bad. What a frame says has to be looked at, not only that it is there. Now there are none in the same recording.
+
 **`-O2` could have stopped the radio.** It made the code no faster, and it joined two writes of 16 bits into one of 32 at an address that is not a multiple of 4. The simulation of a file to the card failed, which is how it was seen;
 on the radio, that RAM may not allow such a write at all. `timed.py` now looks at every access of our code, and the build stays at `-Os`.
 
