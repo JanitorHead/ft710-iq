@@ -42,7 +42,7 @@ int file_busy(void);                                    /* file.c */
 void remote(void) {
     u32 w[8], v = 0;
     if (R->on != 0x30313752) { for (u32 i = 1; i < sizeof(struct remote) / 4; i++) ((volatile u32 *)R)[i] = 0; R->quiet = 99; R->on = 0x30313752; }
-    REPLY[0] = 0x33304352; REPLY[1] = R->count;                                                 /* "RC03": this module is here, with screen.c and file.c (RC02: without file.c; RC01: without both); messages accepted */
+    REPLY[0] = 0x34304352; REPLY[1] = R->count;                                                 /* "RC04": this module is here, with screen.c and file.c (RC02 and RC03: with the first screen.c, which no viewer reads any more; RC01: without both); messages accepted */
     if (file_busy()) return;                            /* what comes now is a file */
     if ((SPBFDR0 & 63) >= 32) {
         for (u32 i = 0; i < 8; i++) { u32 t = 0; for (u32 j = 0; j < 4; j++) t = t << 8 | SPDR0; w[i] = t; }

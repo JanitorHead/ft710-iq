@@ -1,6 +1,6 @@
 # Build and simulate
 
-Only needed to change the FPGA or the display code. The viewer needs none of it. Linux; the FPGA steps take minutes and the simulations of the whole chip some 20 minutes each.
+Only needed to change the FPGA or the display code. The viewer needs none of it. Linux; the FPGA steps take minutes and the simulations of the whole chip some 20 minutes each. The simulation of the display takes some three.
 
 ## Set up
 
@@ -19,14 +19,14 @@ Only needed to change the FPGA or the display code. The viewer needs none of it.
 | Every sample, whole chip, real clock ratio | `bash fpga/test_samples.sh out/v13` |
 | At power-up, every pin like the original | `bash fpga/test_powerup.sh out/v13` |
 | Yaesu's updater on the modified image | `bash fpga/test_update.sh out/v13` |
-| Display image and its timing tests, with files to the SD card | `bash display/test_timing.sh`. It needs `out/display/status.bin`: the 151 status bytes of any frame of a radio |
+| Display image and its timing tests, with files to the SD card | `bash display/test_timing.sh`. Some three minutes on five cores: one start of the radio serves for all the cases, and `display/fast.c` does in C the work the emulator spent its time on. It needs `out/display/status.bin`: the 151 status bytes of any frame of a radio |
 | Display boot, original and modified | `tools/venv/bin/python display/test_boot.py 150 1 2` |
 | Relay after somebody else's display image | `tools/venv/bin/python display/build.py --image THEIRS.bin` |
 | Update files, checked with the rules of the radio's updater | `bash make_sfl.sh out/v13/iq.bin` |
 | Patch without a byte of Yaesu's, and back | `python3 patch.py` |
 | Viewer | `python3 viewer/test_stream.py`, `test_status.py`, `test_window.py`, `test_auto.py`, `test_panel.py`, `test_screen.py`, `test_sdcard.py`, `test_bridge.py` |
 
-v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-95, `c44ccd55f9dbc407f392177e3a5b5885ff789f8673da78a1d4b525d67300aa1d`.
+v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee66e5629` (seed 10); display 01-9A, `07679af30622b81c51b1933212e209758573c09c8b31423360364b6a87d1de59`.
 
 ## On a radio
 
@@ -44,6 +44,6 @@ v13 must give SHA-256 `559b067d7f4cd593ce5999a0e95e4fbcfaa19d3602f289ad6f066feee
 | `fpga/` | the circuit, its bench, the tools that graft it, the simulators of the whole chip |
 | `display/` | the relay, the remote panel, the screen and files over USB, their build, and Yaesu's real firmware running in an emulator with FPGA, PC and MAIN around it |
 | `radio/` | tools for a real radio |
-| `patches/` | FPGA v13 and display 01-95 for `patch.py apply`, and a change our simulations need in Reid-n0rc's repository |
+| `patches/` | FPGA v13 and display 01-9A for `patch.py apply`, and a change our simulations need in Reid-n0rc's repository |
 
 **Never commit** firmware, `.SFL` files, images or netlists. `.gitignore` and a check on every push help with that.

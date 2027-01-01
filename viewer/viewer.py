@@ -506,7 +506,7 @@ class Main(QMainWindow):
                 continue
             self.last_live = time.monotonic()
             if kind == "status": self.last_trace = self.last_trace or self.last_live
-            if (can := {b"RC01": 1, b"RC02": 2, b"RC03": 2}.get(b[192 if kind == "status" else 3104:][:4], 0)) != self.said: self.said = can; self.panel and self.panel.able(can)
+            if (can := {b"RC01": 1, b"RC02": 1, b"RC03": 1, b"RC04": 2}.get(b[192 if kind == "status" else 3104:][:4], 0)) != self.said: self.said = can; self.panel and self.panel.able(can)
             new = Frame(b[4:155]) if kind == "status" else Frame(b[2916:3067], b[:850])
             if not new.sane: self.odd += 1; continue
             fr = self.v.frame = new

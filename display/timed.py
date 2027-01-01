@@ -10,7 +10,8 @@ the picture it puts together goes to OUT.npz, next to the one the radio is showi
 --stale: the RAM the relay uses is full of rubbish and says that 01-93 is running, as after an update: the radio restarts without losing its RAM;
 --file: from 3.2 s on the PC puts a file of 300,001 bytes on the SD card (display/file.c, viewer/sdcard.py); dies: it stops half way; bad: the card gives back a changed byte. The firmware's
 file functions are answered here: the card itself is not simulated;
---late: every interrupt of the FPGA link is served this much later.
+--late: every interrupt of the FPGA link is served this much later;
+--cases FOLDER: one start for many cases, --jobs at a time. They come by stdin, a line each: a name and its arguments without IMAGE. What each one says goes to FOLDER/t_NAME.txt.
 Model: 400 MHz CPU at 2 cycles per instruction; every access to the uncached mirror 0x60000000.. or to a peripheral costs NS more
 (default 300: from about 180 the first relay freezes the link as it did in the radio). --burst: a twentieth of that for the next word of a block copy and a fifth for a write,
 a guess nearer to what the firmware needs to draw 30 pictures per second. RSPI2 receives from
@@ -18,19 +19,21 @@ the moment it is on, also from the middle of a frame (and then with the bits out
 PC: reads without pause, 6.75 Mbit/s; it gets FF when the DMA is not ready 8 bytes after the end of a unit.
 MAIN: a status frame every 40 ms, 31.8 us per byte, sent again after 30 ms without ACK, 3 times. SCIF5: 16-byte FIFO; an overrun stops the
 reception until SCLSR is cleared, as the manual says."""
-import argparse, collections, os, random, struct, sys, time
-sys.path[:0] = ["upstream/tools", "viewer"]; import numpy as np, remote, screen, sdcard, stream; import display_boot_emu as E
-from unicorn import UC_MEM_WRITE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_HOOK_CODE, arm_const as A
+import argparse, collections, ctypes, heapq, os, random, struct, sys, time
+sys.path[:0] = ["upstream/tools", "viewer", "display"]; import numpy as np, remote, screen, sdcard, stream; import display_boot_emu as E, fast
+import unicorn; from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_HOOK_CODE, arm_const as A
 E.LIBSPACE_END = 0
 p = argparse.ArgumentParser(); p.add_argument("image"); p.add_argument("--stale", action="store_true"); p.add_argument("--file", choices=("good", "dies", "bad")); p.add_argument("seconds", type=float); p.add_argument("out"); p.add_argument("seed", type=int, nargs="?", default=1)
-p.add_argument("--slow", type=float, default=300); p.add_argument("--off", type=float); p.add_argument("--overrun", type=float); p.add_argument("--mode", default="turbo", choices=("turbo", "slow", "normal")); p.add_argument("--late", type=float, default=0.); p.add_argument("--race", type=float, default=0.); p.add_argument("--nopc", type=float, nargs=2); p.add_argument("--cut", type=float, nargs=2); p.add_argument("--remote", action="store_true"); p.add_argument("--screen", action="store_true"); p.add_argument("--burst", action="store_true"); p.add_argument("--boot", type=int, default=150); a = p.parse_args()
+p.add_argument("--slow", type=float, default=300); p.add_argument("--off", type=float); p.add_argument("--overrun", type=float); p.add_argument("--mode", default="turbo", choices=("turbo", "slow", "normal")); p.add_argument("--late", type=float, default=0.); p.add_argument("--race", type=float, default=0.); p.add_argument("--nopc", type=float, nargs=2); p.add_argument("--cut", type=float, nargs=2); p.add_argument("--remote", action="store_true"); p.add_argument("--screen", action="store_true"); p.add_argument("--burst", action="store_true"); p.add_argument("--boot", type=int, default=150); p.add_argument("--cases"); p.add_argument("--jobs", type=int, default=2); a = p.parse_args()
 GICD, GICC = 0xE8201000, 0xE8202000; RXI, TXI, TICK, MS, SDR_DONE, PC_DONE, SDR_SS = 0xF3, 0xF4, 0x86, 0x87, 0x2E, 0x32, 0x217
 D = 18.432e6; T = b"\xff\x01\xee\x01" * 4; PCB = 8 / 6.75e6; BYTE = 11 / 345600
 
 class Radio(E.Boot):
     live = False
+    S = None; t = property(lambda self: self.S.t, lambda self, v: setattr(self.S, "t", v)); cost = property(lambda self: self.S.cost, lambda self, v: setattr(self.S, "cost", v))
     def __init__(self, *k):
         self.enabled = set(); self.prio = {}; self.pend = set(); self.active = []; super().__init__(*k)
+        fast.speed_up(self); self.count = lambda f, kinds, lo, hi: fast.hook(self, f, kinds, lo, hi)
     # --- registers with a meaning
     def on_io_read(self, uc, off, size, base):
         x = base + off
@@ -39,7 +42,7 @@ class Radio(E.Boot):
         if a.screen and self.live and (0xFCFE3200 <= x < 0xFCFE3300 or 0xE8005800 <= x < 0xE8005810): return (1 << 8 * size) - 1
         if a.screen and self.live and 0xFCFF0000 <= x < 0xFCFF1000: return self.io.get(x, 0)
         if not self.live: return super().on_io_read(uc, off, size, base)
-        self.cost += 1
+        self.cost += 1; self.S.touched = 1
         if x == E.ICCIAR:
             i = self.pick(); i = 1023 if i is None else i
             if i != 1023: self.active.append(i); self.pend.discard(i)
@@ -64,7 +67,7 @@ class Radio(E.Boot):
         elif GICD + 0x400 <= x < GICD + 0x800:
             for k in range(size): self.prio[x - GICD - 0x400 + k] = v >> 8 * k & 255
         if not self.live: return
-        self.cost += 1
+        self.cost += 1; self.S.touched = 1
         if x == GICC + 0x10 and self.active: self.active.pop()
         elif x == 0xE800980C: self.to_main.append((self.t, v & 255)); a.screen and self.main_hears(v & 255)
         elif x == 0xE8009824 and not v & 1: self.cleared += self.orer; self.orer = False
@@ -137,15 +140,11 @@ class Radio(E.Boot):
     # --- the world
     def attach(self):
         self.rnd = random.Random(1); self.live = True; self.io[0xE8200144] = 0x605C00A0; self.t = 0.; self.cost = 0; self.fifo = collections.deque(); self.orer = False; self.cleared = 0; self.overruns = 0; self.spe = self.dma5 = self.dma9 = True; self.src = 0x60501000; self.len = 4096; self.to_main = []; self.pend = set(); self.active = []; self.io[0xE8009808] = 0xF8 & ~0x80
-        self.next = 0
-        def acc(uc, kind, addr, size, v, u):
-            if not a.burst: self.cost += 1; return
-            write = kind == UC_MEM_WRITE; self.cost += (.05 if addr == self.next else .2 if write else 1.); self.next = addr + size
-        self.uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, acc, begin=0x60000000, end=0x609FFFFF)
+        self.S.slow = a.slow; self.S.burst = a.burst
+        self.count(fast.C.on_access, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, 0x60000000, 0x609FFFFF)
         self.enabled |= {RXI, SDR_DONE, PC_DONE, SDR_SS, TICK, MS}
-        rd = lambda x: int.from_bytes(self.uc.mem_read(x, 4), "little"); self.top = next(rd(t) for t in (rd(0x208DBBA0 + 4 * k) for k in range(64)) if t and any(0x20112288 <= rd(rd(t) + 4 * i) < 0x20112450 for i in range(40))); self.low = self.top
-        def stack(uc, kind, addr, size, v, u): self.low = min(self.low, addr)
-        self.uc.hook_add(UC_HOOK_MEM_WRITE, stack, begin=self.top - 0x180, end=self.top)
+        rd = lambda x: int.from_bytes(self.uc.mem_read(x, 4), "little"); self.top = next(rd(t) for t in (rd(0x208DBBA0 + 4 * k) for k in range(64)) if t and any(0x20112288 <= rd(rd(t) + 4 * i) < 0x20112450 for i in range(40))); self.S.low = self.top
+        self.count(fast.C.on_stack, UC_HOOK_MEM_WRITE, self.top - 0x180, self.top)
         if a.remote:                                                             # the panel as in use, not starting up: GUI link up, main screen, no mouse button latched
             self.calls = []; uc = self.uc; uc.mem_write(0x20800495, b"\1"); uc.mem_write(0x208F0B2A, b"\x20"); uc.mem_write(0x20800030, bytes(48)); reg = lambda k: uc.reg_read((A.UC_ARM_REG_R0, A.UC_ARM_REG_R1)[k])
             for at, what in ((0x20102348, "finger down"), (0x2010239C, "finger up"), (0x20113294, "key"), (0x20115B04, "knob")):
@@ -158,12 +157,12 @@ class Radio(E.Boot):
         if a.file:
             for x, what in ((0x20103BA0, "present"), (0x20103BB0, "ready"), (0x20141ABC, "open"), (0x20142A58, "read"), (0x2014367C, "write"), (0x20141FF0, "close"), (0x20143B20, "remove")): self.uc.hook_add(UC_HOOK_CODE, self.disk, what, begin=x, end=x)
             self.at(3.2, self.file)
-        if a.screen: self.uc.mem_write(0x208D9AF8, b"\1"); self.look = screen.Screen(lambda: self.t); self.cut = stream.Units(); self.fed = 0; self.say = bytes(16); self.was = {}; self.lates = []; self.at(.016, self.vline); a.file or self.at(5., self.pc_looks); self.drawn = []; self.uc.hook_add(UC_HOOK_CODE, lambda *k: self.drawn.append(self.t), None, begin=0x20133A8C, end=0x20133A8C); [self.at(.03 + .4 * k, self.main_says, 0x60, bytes(14) + STATUS + bytes(15)) for k in range(10)]; [self.at(1.64 + .4 * k, self.main_says, 0x24, STATUS + b"\4\0\0\x32\x32\x0a") for k in range(3)]
+        if a.screen: self.uc.mem_write(0x208D9AF8, b"\1"); self.look = screen.Screen(lambda: self.t); self.cut = stream.Units(); self.fed = 0; self.say = bytes(16); self.was = {}; self.lates = []; self.moves = []; self.seen = None; self.at(.016, self.vline); a.file or self.at(5., self.pc_looks); self.drawn = []; self.uc.hook_add(UC_HOOK_CODE, lambda *k: self.drawn.append(self.t), None, begin=0x20133A8C, end=0x20133A8C); [self.at(.03 + .4 * k, self.main_says, 0x60, bytes(14) + STATUS + bytes(15)) for k in range(10)]; [self.at(1.64 + .4 * k, self.main_says, 0x24, STATUS + b"\4\0\0\x32\x32\x0a") for k in range(3)]
     def file(self):
-        self.data = random.Random(3).randbytes(300001); self.fcut = stream.Units(); self.ffed = len(self.wire); self.hist0 = int(self.t / PCB); self.sender = sdcard.Sender("FT-710_DISPLAY_V0195.SFL", self.data, lambda: self.t); self.pc_sends()
+        self.data = random.Random(3).randbytes(300001); self.fcut = stream.Units(); self.ffed = len(self.wire); self.hist0 = int(self.t / PCB); self.sender = sdcard.Sender("FT-710_DISPLAY_V019A.SFL", self.data, lambda: self.t); self.pc_sends()
     def vline(self): self.uc.mem_write(0x2080859C, bytes(4)); self.at(1 / 60, self.vline); self.t > 4.9 and self.was.update({k: self.t for k in self.rows(self.truth())})        # what vdc5_wait_frames waits for; what the radio has shown, and until when
     @staticmethod
-    def rows(s): return [(l, g, hash(s.dots[l, 8 * g:8 * g + 8].tobytes())) for l in range(3) for g in range(60)]
+    def rows(s): return [(l, y, hash(s.dots[l, y].tobytes())) for l in range(3) for y in range(480)]
     def main_says(self, cmd, b):
         m = bytes([cmd]) + b; self.line(m + bytes([sum(m) & 255]))
     free = 0.; heard = b""
@@ -182,14 +181,15 @@ class Radio(E.Boot):
         for k, u in self.cut.feed(b"".join(self.wire[self.fed:])):
             if k in ("screen", "torn"): self.look.feed(k, u)
         self.fed = len(self.wire); self.say = remote.message(look=self.look.look()); self.at(.02, self.pc_looks)
-        if self.t > 6: self.lates.append([self.t - self.was.get(k, 4.9) for k in self.rows(self.look)])
+        if self.t > 6:
+            r = self.rows(self.look); self.lates.append([self.t - self.was.get(k, 4.9) for k in r]); self.moves.append([r[a:b] != self.seen[a:b] for a, b in ((480, 576), (656, 896))]) if self.seen else None; self.seen = r
     def truth(self):
         """The picture that the radio is showing now."""
         rd = lambda x, n: bytes(self.uc.mem_read(x, n)); t = screen.Screen(); t.windows = tuple(t.window(rd(0x209080E4 + 0x24 * l, 1) + bytes(3) + rd(0x209080F8 + 0x24 * l, 16)) for l in (4, 5))
         for l, x in enumerate((0x600BB800, *(int.from_bytes(rd(x, 4), "little") for x in (0x208F4D50, 0x208F4D60)))): t.dots[l] = np.frombuffer(rd(x, 768000), "<u2").reshape(480, 800)
-        for g in range(60): t.merge(g)
+        t.merge(np.arange(480))
         return t
-    def at(self, dt, f, *k): self.n["ev"] += 1; self.ev.append((self.t + dt, self.n["ev"], f, k))
+    def at(self, dt, f, *k): self.n["ev"] += 1; heapq.heappush(self.ev, (self.t + dt, self.n["ev"], f, k))
     def tick(self): self.pend.add(TICK); self.at(.01, self.tick)
     def ms(self): self.pend.add(MS); self.at(.001, self.ms)
     def sdr_start(self):
@@ -253,36 +253,26 @@ class Radio(E.Boot):
         else: self.fifo.append(c)
     def flood(self):
         for _ in range(17 - len(self.fifo)): self.rx(0)
-    def conditional(self, pc):
-        """Unicorn, stopped inside a Thumb IT block, forgets the condition of the rest of it: put it back."""
-        w = struct.unpack("<4H", bytes(self.uc.mem_read(pc - 8, 8)))
-        for k in range(1, 5):                                                    # IT k halfwords back: mask with 4 - n trailing zeros
-            it = w[4 - k]; m = it & 15
-            if it >> 8 == 0xBF and m:
-                n = 4 - (m & -m).bit_length() + 1; at = 4 - k + 1; done = 0
-                while at < 4: at += 2 if w[at] >> 11 in (0x1D, 0x1E, 0x1F) else 1; done += 1
-                if at == 4 and done < n: q = it & 0xE0 | (it & 0x1F) << done & 0x1F; c = self.uc.reg_read(A.UC_ARM_REG_CPSR) & ~0x0600FC00; self.uc.reg_write(A.UC_ARM_REG_CPSR, c | (q >> 2) << 10 | (q & 3) << 25)
-                return
     def go(self, seconds):
-        uc = self.uc; pc = self.pc; wall = time.time(); prev = None; spins = 0; worst = 0.; since = None
-        while self.t < seconds:
-            step = 24
-            self.cost = 0; uc.emu_start(pc, 0, count=step); pc = uc.reg_read(A.UC_ARM_REG_PC); uc.reg_read(A.UC_ARM_REG_CPSR) & 0x20 and self.conditional(pc); self.t += (step * 5 + self.cost * a.slow) * 1e-9
-            if 0x2011FE00 <= pc < 0x20120400: uc.mem_write(0x20800454, b"\1" * 12)      # and its interrupts
+        uc = self.uc; S = self.S; S.pc = self.pc; S.end = seconds; S.spins = 0; wall = time.time(); worst = 0.; since = None; run = fast.C.run
+        while S.t < seconds:
+            S.due = self.ev[0][0]; S.active = bool(self.active); S.want = self.pick() is not None
+            if not run(ctypes.byref(S)): break
+            if uc._hook_exception: raise uc._hook_exception
+            if S.error: raise unicorn.UcError(S.error)
+            if S.fault: raise RuntimeError("exception %d at %#x" % (S.fault, S.pc))
+            pc = S.pc
             if pc < 0x10000: self.boot_error = "the emulator lost its way at %.3f s, as in one start of twelve, with Yaesu's image too: try another seed" % self.t; break
             if pc in E.HANG: self.boot_error = E.HANG[pc]; break
-            while self.t >= min(self.ev)[0]: e = min(self.ev); self.ev.remove(e); e[2](*e[3])
-            if self.active and since is None: since = self.t
-            if not self.active and since is not None: worst = max(worst, self.t - since); since = None
+            while S.t >= self.ev[0][0]: e = heapq.heappop(self.ev); e[2](*e[3])
+            if self.active and since is None: since = S.t
+            if not self.active and since is not None: worst = max(worst, S.t - since); since = None
             took = self.irq()
-            # the idle loop of main: nothing to run until the next event
-            if not took and not self.active and 0x2015433C <= pc < 0x2015437C and pc & ~0x7F == prev and self.cost < 4: spins += 1
-            else: spins = 0
-            prev = pc & ~0x7F
-            if spins > 60: self.t = max(self.t, min(self.ev)[0])
-            pc = uc.reg_read(A.UC_ARM_REG_PC)
-            if uc.reg_read(A.UC_ARM_REG_CPSR) & 0x20: pc |= 1
+            S.spins = S.spins + 1 if not took and not self.active and 0x2015433C <= pc < 0x2015437C and pc & ~0x7F == S.prev and S.cost < 4 else 0; S.prev = pc & ~0x7F
+            if S.spins > 60: S.t = max(S.t, self.ev[0][0])
+            pc = uc.reg_read(A.UC_ARM_REG_PC); S.pc = pc | 1 if uc.reg_read(A.UC_ARM_REG_CPSR) & 0x20 else pc
         self.worst = worst; self.wall = time.time() - wall
+        if S.unaligned: self.n["UNALIGNED, the radio may stop"] = S.unaligned
 
 SCRIPT = [(0, {}), (.6, dict(x=66, y=450, down=1)), (.7, {}), (.9, dict(key=0x30F)), (1., {}), (1.1, dict(key=0x302)), (1.2, dict(key=0x301)), (1.3, {}), (1.4, dict(knob=2, steps=-3, number=1)), (1.5, dict(knob=1, steps=5, number=2)),
           (1.6, dict(knob=4, steps=9, number=3)), (1.7, dict(key=0x303, number=3)), (2.9, dict(number=3)), (3.1, dict(key=0x30B, number=3)), (3.3, None),
@@ -301,25 +291,43 @@ if a.stale: b.uc.mem_write(0x207E1000, random.Random(7).randbytes(0x1F000)); b.u
 b.run(a.boot * 1000000)
 if b.stop: raise SystemExit("boot stopped: %s" % b.stop)
 print("booted, kernel tasks %d; SCIF5 receive interrupt %s" % (sum(bytes(b.uc.mem_read(0x208DBBA0 + 4 * k, 4)) != b"\0\0\0\0" for k in range(64)), "on" if RXI in b.enabled else "off"), "priorities", {i: b.prio.get(i, 0) >> 3 for i in (RXI, SDR_DONE, PC_DONE, SDR_SS, TICK, MS)}, flush=True)
-b.attach(); b.last_ack = 0.; b.go(a.seconds); wire = b"".join(b.wire); open(a.out, "wb").write(wire)
-print("%.2f s simulated in %.0f s; %s" % (b.t, b.wall, b.boot_error or "no crash"))
-print("MAIN link:", {k: v for k, v in b.n.items() if k != "ev"}, "| last ACK at %.2f s; overruns cleared by the relay %d; reception %s" % (b.last_ack, b.cleared, "STOPPED" if b.orer else "alive"))
-print("stack of the PC link task: %d bytes below its waiting point" % (b.top - b.low))
-w = sorted(x * 1e6 for x in b.wait); print("FPGA link ready again after a frame: median %.0f us, 99 %% %.0f, worst %s" % (w[len(w) // 2], w[len(w) * 99 // 100], " ".join("%.0f" % x for x in w[-6:])))
-print("longest time in interrupts %.0f us; FPGA frames lost %d of %d (%.1f %%)" % (b.worst * 1e6, len(b.lost), b.frame, 100 * len(b.lost) / b.frame) + ("; frames lost after each cut: %s" % [sum(c <= t < c + .19 for _, t in b.lost) for c in [a.cut[0] + .2 * i for i in range(int((a.seconds - a.cut[0]) / .2))]] if a.cut else ""))
-u = stream.Units(); units = u.feed(wire + bytes(4096)); n = collections.Counter(k for k, _ in units); print("to the PC: %s; worst wait %d FF bytes; not recognised %d bytes" % (dict(n), b.worst_ff, max(0, u.junk - 5000)))
-got = [f for k, f in units if k == "fpga"]; where = {f: k for k, f in FR.items()}; seq = [where.get(f, -1) for f in got]; gaps = [y - x - 1 for x, y in zip(seq, seq[1:]) if y != x + 1]
-st = [f for k, f in units if k == "status"]; print("FPGA frames at the PC: %d, unknown %d, jumps %d %s; status blocks %.0f/s, S-meter values seen %d, diag %s" % (len(got), seq.count(-1), len(gaps), gaps[:8], len(st) / b.t, len({f[4 + 94] for f in st} | {f[2916 + 94] for k, f in units if k == "block"}), struct.unpack("<7I", st[-1][164:192]) if st else "-"))
-seen = [v for i, (k, v) in enumerate(b.panel) if i and v != b.panel[i - 1][1]]; good = {f[:850] for f in FR.values()}
-print("panel: %.1f new traces/s, %d of %d whole; SD cluster map intact: %s; units sent to the PC: %s" % (len(seen) / b.t, sum(v in good for v in seen), len(seen), bytes(b.uc.mem_read(0x605C0C60, 0x20000)) == SDMAP, sorted({"%X+%d" % x for x in b.sent if x[1] != 6800}) + ["%d groups" % sum(x[1] == 6800 for x in b.sent)]))
-if a.screen:
-    s = b.look; t = b.truth(); bad = (t.im != s.im).reshape(60, -1).sum(1); z = np.array(b.lates) if b.lates else np.zeros((1, 180)); top = lambda r: "%.2f s on average, %.2f at worst" % (z[:, r].max(1).mean(), z[:, r].max())
-    print("screen: %d packets, %.0f bytes each, %.0f kB/s; %d torn or lost; all of it seen: %s; windows %s %s; dots that differ from the radio's now: %d, in groups %s" % (s.count, np.mean([len(u) for k, u in units if k == "screen"] or [0]), sum(len(u) for k, u in units if k == "screen") / 1000 / (b.t - 5), s.lost, s.whole, s.windows, "as in the radio" if s.windows == t.windows else t.windows, bad.sum(), [int(i) for i in bad.nonzero()[0]]))
-    n = lambda lo, hi: sum(lo <= x < hi for x in b.drawn) / (hi - lo); print("screen: pictures the radio draws per second: %.0f before the PC looks, %.0f while it does" % (n(3.5, 5), n(5.2, b.t)))
-    print("screen: behind the radio's: meter and frequency %s; scope %s; the rest %s" % (top(slice(60, 72)), top(slice(82, 112)), top([*range(60), *range(72, 82), *range(112, 180)]))); np.savez(a.out + ".npz", pc=s.im, radio=t.im, layers=t.dots)
-if a.remote:
-    c = [x for i, x in enumerate(b.calls) if not i or x[1:] != b.calls[i - 1][1:]]; m = bytes(v for _, v in b.to_main); print("remote: calls", [" ".join(["%.2f" % x[0], x[1], *("%X" % v if x[1] == "key" else str(v) for v in x[2:])]) for x in c])
-    print("remote: frames to MAIN", [m[i:i + n].hex(" ") for i in range(len(m)) for n in (6, 7) if m[i] == 0xE0 + (n == 7) and len(m) >= i + n and sum(m[i:i + n - 1]) & 255 == m[i + n - 1]])
-if a.file:
-    s = b.sender; f = b.files.get("I:\\FT-710\\FT-710_DISPLAY_V0195.SFL"); say = lambda x: int.from_bytes(b.uc.mem_read(x, 4), "little")
-    print("file: PC says %s; on the card: %s; handles left open %d; %s; the radio's receiver %s" % ("done" if s.over and not s.error else s.error, "nothing" if f is None else "the same %d bytes" % len(f) if bytes(f) == b.data else "SOMETHING ELSE, %d bytes" % len(f), len(b.handles), b.log, "busy" if say(0x605F3300) else "back to the panel, messages taken %d" % say(0x605F3124)))
+def case():
+    """What the arguments say, from the booted radio on."""
+    b.attach(); b.last_ack = 0.; b.go(a.seconds); wire = b"".join(b.wire); open(a.out, "wb").write(wire)
+    print("%.2f s simulated in %.0f s; %s" % (b.t, b.wall, b.boot_error or "no crash"))
+    print("MAIN link:", {k: v for k, v in b.n.items() if k != "ev"}, "| last ACK at %.2f s; overruns cleared by the relay %d; reception %s" % (b.last_ack, b.cleared, "STOPPED" if b.orer else "alive"))
+    print("stack of the PC link task: %d bytes below its waiting point" % (b.top - b.S.low))
+    w = sorted(x * 1e6 for x in b.wait); print("FPGA link ready again after a frame: median %.0f us, 99 %% %.0f, worst %s" % (w[len(w) // 2], w[len(w) * 99 // 100], " ".join("%.0f" % x for x in w[-6:])))
+    print("longest time in interrupts %.0f us; FPGA frames lost %d of %d (%.1f %%)" % (b.worst * 1e6, len(b.lost), b.frame, 100 * len(b.lost) / b.frame) + ("; frames lost after each cut: %s" % [sum(c <= t < c + .19 for _, t in b.lost) for c in [a.cut[0] + .2 * i for i in range(int((a.seconds - a.cut[0]) / .2))]] if a.cut else ""))
+    u = stream.Units(); units = u.feed(wire + bytes(4096)); n = collections.Counter(k for k, _ in units); print("to the PC: %s; worst wait %d FF bytes; not recognised %d bytes" % (dict(n), b.worst_ff, max(0, u.junk - 5000)))
+    got = [f for k, f in units if k == "fpga"]; where = {f: k for k, f in FR.items()}; seq = [where.get(f, -1) for f in got]; gaps = [y - x - 1 for x, y in zip(seq, seq[1:]) if y != x + 1]
+    st = [f for k, f in units if k == "status"]; print("FPGA frames at the PC: %d, unknown %d, jumps %d %s; status blocks %.0f/s, S-meter values seen %d, diag %s" % (len(got), seq.count(-1), len(gaps), gaps[:8], len(st) / b.t, len({f[4 + 94] for f in st} | {f[2916 + 94] for k, f in units if k == "block"}), struct.unpack("<7I", st[-1][164:192]) if st else "-"))
+    seen = [v for i, (k, v) in enumerate(b.panel) if i and v != b.panel[i - 1][1]]; good = {f[:850] for f in FR.values()}
+    print("panel: %.1f new traces/s, %d of %d whole; SD cluster map intact: %s; units sent to the PC: %s" % (len(seen) / b.t, sum(v in good for v in seen), len(seen), bytes(b.uc.mem_read(0x605C0C60, 0x20000)) == SDMAP, sorted({"%X+%d" % x for x in b.sent if x[1] != 6800}) + ["%d groups" % sum(x[1] == 6800 for x in b.sent)]))
+    if a.screen:
+        s = b.look; t = b.truth(); bad = (t.im != s.im).reshape(60, -1).sum(1); m = np.array(b.moves or [[0, 0]]).mean(0) / .02; z = np.array(b.lates) if b.lates else np.zeros((1, 1440)); top = lambda r: "%.2f s on average, %.2f at worst" % (z[:, r].max(1).mean(), z[:, r].max())
+        print("screen: %d packets, %.0f bytes each, %.0f kB/s; %d torn or lost; all of it seen: %s; windows %s %s; dots that differ from the radio's now: %d, in groups %s" % (s.count, np.mean([len(u) for k, u in units if k == "screen"] or [0]), sum(len(u) for k, u in units if k == "screen") / 1000 / (b.t - 5), s.lost, s.whole, s.windows, "as in the radio" if s.windows == t.windows else t.windows, bad.sum(), [int(i) for i in bad.nonzero()[0]]))
+        n = lambda lo, hi: sum(lo <= x < hi for x in b.drawn) / (hi - lo); print("screen: pictures the radio draws per second: %.0f before the PC looks, %.0f while it does" % (n(3.5, 5), n(5.2, b.t)))
+        print("screen: behind the radio's: meter and frequency %s; scope %s; the rest %s" % (top(slice(480, 576)), top(slice(656, 896)), top([*range(480), *range(576, 656), *range(896, 1440)]))); print("screen: changes that the PC sees, looking 50 times a second: meter and frequency %.0f, scope %.0f; rows that the radio looks at: %s/s" % (*m, "%.0f" % b.look.speed() if b.look.looked else "-")); np.savez(a.out + ".npz", pc=s.im, radio=t.im, layers=t.dots)
+    if a.remote:
+        c = [x for i, x in enumerate(b.calls) if not i or x[1:] != b.calls[i - 1][1:]]; m = bytes(v for _, v in b.to_main); print("remote: calls", [" ".join(["%.2f" % x[0], x[1], *("%X" % v if x[1] == "key" else str(v) for v in x[2:])]) for x in c])
+        print("remote: frames to MAIN", [m[i:i + n].hex(" ") for i in range(len(m)) for n in (6, 7) if m[i] == 0xE0 + (n == 7) and len(m) >= i + n and sum(m[i:i + n - 1]) & 255 == m[i + n - 1]])
+    if a.file:
+        s = b.sender; f = b.files.get("I:\\FT-710\\FT-710_DISPLAY_V019A.SFL"); say = lambda x: int.from_bytes(b.uc.mem_read(x, 4), "little")
+        print("file: PC says %s; on the card: %s; handles left open %d; %s; the radio's receiver %s" % ("done" if s.over and not s.error else s.error, "nothing" if f is None else "the same %d bytes" % len(f) if bytes(f) == b.data else "SOMETHING ELSE, %d bytes" % len(f), len(b.handles), b.log, "busy" if say(0x605F3300) else "back to the panel, messages taken %d" % say(0x605F3124)))
+if not a.cases: case(); sys.exit()
+running = {}; bad = 0                                    # the radio starts once and each case goes on from there, in a process of its own
+def wait():
+    global bad
+    pid, how = os.wait(); name = running.pop(pid); how and print(name, "FAILED", flush=True); bad |= how != 0
+for line in sys.stdin:
+    name, *k = line.split()
+    while len(running) >= a.jobs: wait()
+    sys.stdout.flush(); pid = os.fork()
+    if pid: running[pid] = name; continue
+    f = os.open("%s/t_%s.txt" % (a.cases, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC); os.dup2(f, 1); os.dup2(f, 2); a = p.parse_args([a.image, *k]); how = 1
+    try: case(); how = 0
+    except BaseException: import traceback; traceback.print_exc()
+    finally: sys.stdout.flush(); sys.stderr.flush(); os._exit(how)
+while running: wait()
+sys.exit(bad)

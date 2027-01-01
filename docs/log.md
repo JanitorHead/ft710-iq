@@ -56,8 +56,27 @@ Every simulation was right, and on the radio the USB link gave nothing but 827 k
 An update restarts the display without cutting its power, so the RAM keeps what was there. The relay knew that it had started by a mark in RAM, and 01-93 had left the same mark in the same place: 01-94 skipped its own start and the DMA
 took its addresses from old data. A power cut of ten seconds cured it. Since 01-95 the mark is in the part of the program that each start loads again from flash, and a simulation starts with the RAM of the version before (`timed.py --stale`).
 
+## Display 01-96 to 01-9A: the screen at the speed of the radio
+
+01-95 sent the screen and it was of little use: 2.6 pictures of the scope a second, one every two seconds with the I/Q on. Three things were behind it.
+
+- **The waterfall was sent whole, over and over.** It moves one row down with each line, so every row changes. Now it is an order to move them.
+- **The radio did have time.** It draws 25 pictures a second. 01-97 sent less than 01-96 and was slower without the I/Q, 19 pictures of the scope instead of 27: it looked at more rows than fit between two pictures. The fix was to look less, not to pack faster.
+- **One byte too many.** With the cable full, some packets came with a byte added inside and were thrown away. The check of the packet tells which byte to take out.
+
+**`-O2` could have stopped the radio.** It made the code no faster, and it joined two writes of 16 bits into one of 32 at an address that is not a multiple of 4. The simulation of a file to the card failed, which is how it was seen;
+on the radio, that RAM may not allow such a write at all. `timed.py` now looks at every access of our code, and the build stays at `-Os`.
+
+**01-98 passed every simulation and was slower than 01-96:** 7 pictures a second. It looked at still rows one time of eight, and counted its own waiting as rows looked at, so it always believed it had done enough and the task that draws never rested. The
+simulator drew a scope that took little work; the radio's takes more. Now there is a case with the radio as busy as the real one (`screen_busy`): it gives 5 pictures a second with 01-98 and 25 with 01-99. 01-9A rests less after each picture and measures the same.
+
+These five went into the radio through the USB cable: written on the card, chosen in the menu and started from the PC.
+
+**Simulating took 25 minutes and now takes three, with the same results.** Nearly all of it was Python: each block of code and each access to memory called it. Those calls are in C now, and the radio starts once for all the cases instead of once for each.
+
 ## Lessons for the next person
 
+- Measure on the radio what each thing costs before making it faster. Twice the slow part was not the one it seemed.
 - RAM is not empty after an update. Test the start with what the last version left in it.
 
 - Verilator 5.055 simulates this circuit wrongly. 5.006 gets it right; the sign is that the UART answers `r010437`.

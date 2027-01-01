@@ -76,7 +76,7 @@ class Panel(QWidget):
             for j, n in enumerate(row):
                 b = self.keys[n] = QPushButton(NAMES.get(n, n)); b.setFocusPolicy(Qt.NoFocus); b.pressed.connect(lambda n=n: self.hand.put(key=remote.KEYS[n])); b.released.connect(self.hand.put); g.addWidget(b, i, j)
         for j, (n, k) in enumerate((("DIAL  ⟳", remote.DIAL), ("FUNC  ⟳", remote.FUNC), ("STEP  ⟳", remote.STEP))): g.addWidget(Knob(n, k, self.hand), 2, 2 * j, 1, 2)
-        self.pick = QComboBox(); self.pick.addItem("Picture by USB (slow)", "usb"); self.pick.addItem("No picture", ""); self.pick.setToolTip("By USB from the radio itself, or from a capture card connected to its EXT-DISPLAY socket"); self.pick.setFocusPolicy(Qt.NoFocus)
+        self.pick = QComboBox(); self.pick.addItem("Picture by USB", "usb"); self.pick.addItem("No picture", ""); self.pick.setToolTip("By USB from the radio itself, or from a capture card connected to its EXT-DISPLAY socket"); self.pick.setFocusPolicy(Qt.NoFocus)
         for d in sorted(glob.glob("/dev/video*")): self.pick.addItem(d, d)
         self.pick.currentIndexChanged.connect(self.choose); g.addWidget(self.pick, 2, 6, 1, 2); self.note = QLabel(); v.addWidget(self.note); self.able(None)
     def choose(self, _=0):
@@ -84,7 +84,7 @@ class Panel(QWidget):
         if self.settings and self.isVisible(): self.settings.setValue("screen", self.pick.currentData())
     def able(self, can):
         """What the radio says that it does: 0 nothing, 1 takes orders, 2 also sends its screen; None: not known yet."""
-        self.can = can; self.ask(); self.note.setText({2: "", 1: "" if self.pick.currentData() != "usb" else "This display firmware does not send its screen: it needs display/screen.c", None: "Waiting for the radio", 0: "This display firmware does not take orders from the PC: it needs display/remote.c"}[can]); self.note.setVisible(bool(self.note.text()))
+        self.can = can; self.ask(); self.note.setText({2: "", 1: "" if self.pick.currentData() != "usb" else "This display firmware does not send its screen in the way this viewer reads: it needs display 01-9A", None: "Waiting for the radio", 0: "This display firmware does not take orders from the PC: it needs display/remote.c"}[can]); self.note.setVisible(bool(self.note.text()))
     def ask(self): self.hand.look = self.screen.radio.look if self.screen.radio and self.can == 2 else None       # older ones would take it for a finger out of the screen
     def packet(self, kind, b):
         """Something of the screen has come from the radio."""

@@ -80,7 +80,7 @@ Three bugs passed every simulation and showed up on the radio. [`audit.py`](../f
 
 ## The display relay: `display/relay.c`
 
-7,800 bytes added after the end of the image with everything below, five changed instructions and a larger stack for one task:
+10,750 bytes added after the end of the image with everything below, five changed instructions and a larger stack for one task:
 
 | Address | Before | Now |
 |---|---|---|
@@ -114,10 +114,17 @@ The message is in [Stream format](stream-format.md#orders-to-the-panel).
 
 ## The screen over USB: `display/screen.c`
 
-The link has no room for the picture: one layer takes a second. So the CPU compares the 180 groups of 8 rows with what it sent before, and packs only the ones that changed.
+The link has no room for the picture: one layer takes a second, and with the I/Q on, eight. What makes it follow the radio are the tricks of old games, whose machines could not redraw a screen either:
+
+- **Only what changed goes.** The CPU keeps a number, a hash, for each of the 1,440 rows of the three layers, and compares.
+- **A waterfall is scrolled, not sent.** Each line of it moves the whole picture one row down. An order of 8 bytes says "these 90 rows are the ones above", and only the new line travels.
+- **Each row is told from the one above it.** A filled trace is the same as the row above nearly everywhere.
+- **Tiles.** The meter and the figures share rows. Each row is remembered in ten pieces, so the needle moves without sending the frequency again.
+- **Three colours are enough.** Nine in ten colours of a trace are one of the last three used: 2 bits instead of 16.
+- **It looks less, too.** That RAM has no cache, and reading it is the slow part. Of eight rows that have been still, only one is looked at, another each time. When the waterfall moves, one row in eight says whether the others moved with it.
 
 **It works in time nobody wants.** The kernel has an idle hook that Yaesu leaves empty; the comparing and packing is done there, so no task or interrupt waits for it. The task that draws can leave no idle time at all,
-so while the PC looks, and only then, it rests up to 10 ms after a picture. In simulation the radio's own screen goes from 50 to 37 pictures a second meanwhile.
+so while the PC looks, and only then, it rests after a picture until the next tick of the clock, 10 ms at most, if there is something left to send; and one tick more if nothing at all was sent since the one before.
 
 **The three layers go apart** and the PC puts them together with the transparency the video controller uses, as Yaesu's own screen shots do.
 
@@ -136,7 +143,7 @@ To install an update the card had to go to the PC and back each time. The same w
 - **Other display firmware uses the same free space.** `display/build.py --image YOURS.bin` puts the relay after the end of your image and stops with an error if one of the five hooks is already changed.
   To take only the panel, call `remote()` every 10 ms from any task and leave the rest out.
   If your code keeps variables after its own end, choose another address with `--at`. What has been tested is that it builds and refuses correctly, not a radio with two modifications.
-- **RAM in use:** `0x605E1000` to `0x605FFFFF`, right after the SD card's cluster map, and `0x2043C000` to `0x2043FFFF`: an image must end before that. In the boot emulator nothing else touches it.
+- **RAM in use:** `0x605E1000` to `0x605FFFFF`, right after the SD card's cluster map, part of it by its cached name (`0x207E...`), and `0x2043C000` to `0x2043FFFF`: an image must end before that. In the boot emulator nothing else touches it.
 - **The FPGA image stands alone.** With stock display firmware it behaves like the original, because the stream is off until register `0x2E` turns it on.
 
 ## Limits

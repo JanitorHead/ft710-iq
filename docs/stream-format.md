@@ -135,7 +135,7 @@ Use `FT4222_SPIMaster_SingleReadWrite` instead of `SingleRead` and fill the byte
 - A knob turns once for each **new** number. After a silence, the first number is only noted.
 - Key codes go from `0x303` to `0x312`; the names are in `remote.py`. The others are ignored.
 
-**Is it there?** At byte 192 of the status block, or 3,104 of Yaesu's: `RC01` for orders to the panel, `RC02` for [the screen](#the-screen) too, `RC03` for [files](#a-file-to-the-sd-card) too.
+**Is it there?** At byte 192 of the status block, or 3,104 of Yaesu's: `RC01` for orders to the panel, `RC02` for a screen in the old format too, `RC03` for [files](#a-file-to-the-sd-card) too, `RC04` for [the screen](#the-screen) as it is here.
 The next four bytes count the messages accepted.
 
 x, y and the key codes leave free bits: 10..15 and 25..30 of word 1, and 10..15 of word 2. In that order, lowest first, they hold 18 bits with what the PC wants to look at (`look` in `remote.message`):
@@ -144,25 +144,56 @@ x, y and the key codes leave free bits: 10..15 and 25..30 of word 1, and 10..15 
 |---|---|
 | 0 | the screen is wanted |
 | 1..3 | another number: send all of it again |
-| 4..5 | another number: packet number 6..13 did not arrive, send its rows again |
+| 4..5 | another number: something is missing from packet number 6..13 on, send again what went since then |
 | 14 | a file is coming |
 
 ## The screen
 
-From [`display/screen.c`](../display/screen.c), display 01-94 or later. [`viewer/screen.py`](../viewer/screen.py) puts it together: `screen.py PICTURE.png` takes one picture.
+From [`display/screen.c`](../display/screen.c), display 01-9A. [`viewer/screen.py`](../viewer/screen.py) puts it together: `screen.py PICTURE.png` takes one picture.
+Display 01-94 and 01-95 sent it in another, much slower way, which this viewer no longer reads.
 
 800 x 480 dots, RGB565, in three layers: background; scope, meter and frequency; menus and popups. Only rows that changed come, in packets between the other blocks. Little-endian:
 
 | Bytes | Contents |
 |---|---|
-| 0..3 | the letters `SCRN` |
+| 0..3 | the letters `SCR2` |
 | 4..5, 6, 7 | size of the packet, its number, 0 |
 | 8..11 | check: the sum of the words after it, XOR the sum of its running sums |
-| 12..51 | the opaque windows of layers 2 and 3, 20 bytes each. In them black is black; elsewhere it is transparent |
-| 52... | groups of 8 rows, until the end |
+| 12..13, 14..15 | rows that the radio has looked at so far; its clock, in steps of 10 ms |
+| 16..55 | the opaque windows of layers 2 and 3, 20 bytes each. In them black is black; elsewhere it is transparent |
+| 56... | records, until the end. Each one starts with a word whose bits 0..1 say what it is |
 
-A group: a byte for the layer (0 to 2), a byte for the group (0 to 59), 16 bits for the number of runs; then the length of each run, a byte each, and the colours, 16 bits each. Both lists are filled up to 4 bytes.
-With 0 runs, the 6,400 dots come as they are.
+**A row** (bits 0..1: its layer, 0 to 2):
+
+| Bits | Contents |
+|---|---|
+| 2..10 | which row |
+| 11..20 | how many new colours follow, 16 bits each, filled up to 4 bytes |
+| 21..31 | how many tokens follow, a byte each; after them, which colour each one uses, 2 bits each from the lowest; all filled up to 4 bytes |
+
+The low 6 bits of a token are a length: 0 to 47 are 1 to 48 dots, 48 to 63 are 50, 100, ... 800. The high 2 bits:
+
+| | The next dots are |
+|---|---|
+| 0 | as in the row before in this packet; black in the first one |
+| 1 | all of one colour |
+| 2 | a colour each |
+| 3 | as they were in this row until now |
+
+The 2 bits of a colour: 0 is the last colour used in this packet, 1 the one before, 2 the one before that, 3 the next new one. The one chosen becomes the last. All three start as black.
+
+**A block of rows that were already sent** (bits 0..1: 3), two words. Most of a waterfall is this: it has only moved down.
+
+| Bits | Contents |
+|---|---|
+| 2..10, 20..31 | first row, and how many more |
+| 11..12 | layer |
+| 13, 14..19 | each row, one after another, takes the contents of the row this far above it: 0 what that one is now, 1 what it was before its last change |
+| second word | the sum of the numbers of those rows, to check |
+
+The number of a row is a hash of its dots: `numbers()` in `screen.py`, `row()` in `screen.c`. If the sum is different or something is missing, ask for it again with the `look` bits.
+
+**A busy link adds a byte now and then.** With the I/Q on, some packets come with one byte too many inside. Instead of asking again, `mend()` in `stream.py` looks for the byte that makes the check right when it is taken out.
 
 ## A file to the SD card
 
@@ -186,5 +217,5 @@ Ask with bit 14 of the look bits until the answer says the radio listens. From t
 | 4 remove | 0 | the name |
 | 5 leave | 0 | none |
 
-The answer is 8 bytes after `RC03`: number of the last frame done, error, mode (0 not listening) and a zero byte; then the bytes written or checked, 32 bits.
+The answer is 8 bytes after `RC03` or `RC04`: number of the last frame done, error, mode (0 not listening) and a zero byte; then the bytes written or checked, 32 bits.
 Errors: 1 name not allowed, 2 no card or no such file, 3 out of order, 4 cannot be written, 5 what is on the card is different, 6 silence for 5 s. After an error the file is removed.

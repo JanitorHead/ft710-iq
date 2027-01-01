@@ -1,7 +1,7 @@
 """The byte stream the FT-710 sends to the PC, cut into its units, whatever the mode (display/relay.c). Shared by the viewer, radio/ and display/timed.py.
 "fpga": 1,700 bytes of the SDR streamer (fpga/stream.v); "status": 1,184 bytes of the DISPLAY; "block": the firmware's own 4,096 bytes (normal mode);
 "screen": a packet of display/screen.c, which come only if asked for, and "torn" the 8 first bytes of one that did not arrive well."""
-TAIL = b"\xff\x01\xee\x01" * 4; MARK = b"\xa5\xc3"; SCREEN = b"SCRN"
+TAIL = b"\xff\x01\xee\x01" * 4; MARK = b"\xa5\xc3"; SCREEN = b"SCR2"
 
 def header(b, p, trace):
     """Is there a header word at p? of a frame with a trace before it (bit 21) or of a whole one."""
@@ -29,6 +29,14 @@ def intact(f):
     import numpy as np
     w = np.frombuffer(f, "<u4"); d = w[3:].astype(np.uint64); m = 0xFFFFFFFF; return (int(d.sum()) & m) ^ (int((d * np.arange(len(d), 0, -1, dtype=np.uint64)).sum()) & m) == int(w[2])
 
+def mend(f):
+    """A packet of the screen with one byte too many somewhere, as happens with the link full: f is that and the byte after it. All the places are tried at once: the words before are right, those after are right one byte later. None if it is not that."""
+    import numpy as np
+    n = len(f) - 1; w, v = (np.frombuffer(f, "<u4", n // 4 - 3, k).astype(np.uint64) for k in (12, 13)); x = np.arange(len(w), 0, -1, dtype=np.uint64); m = np.uint64(0xFFFFFFFF); c = np.uint64(int.from_bytes(f[8:12], "little"))
+    before = lambda a: np.concatenate([[np.uint64(0)], np.cumsum(a)[:-1]]); after = lambda a: a.sum() - np.cumsum(a); a = before(w) + after(v); b = before(w * x & m) + after(v * x & m)
+    for j in range(4):
+        low = np.uint64((1 << 8 * j) - 1); y = w & low | v & ~low & m; k = np.flatnonzero((a + y & m ^ (b + y * x & m)) == c)
+        if len(k): k = 12 + 4 * int(k[0]) + j; return f[:k] + f[k + 1:]
 def repair(f):
     """A frame longer than 1,700 bytes: the radio's transmitter ran dry and FF bytes got into it. Take out, one by one, the FF that leaves the most sensible words."""
     import numpy as np
@@ -55,6 +63,7 @@ class Units:
             elif k := packet(b, p):
                 if n - p < k + 4200: break
                 if intact(b[p:p + k]): out.append(("screen", b[p:p + k]))
+                elif g := mend(b[p:p + k + 1]): out.append(("screen", g)); k += 1; self.mended += 1
                 else: out.append(("torn", b[p:p + 8])); k = next((q for q in range(k - 8, k + 64) if start(b, p + q) or packet(b, p + q) or b[p + q + 4080:p + q + 4096] == TAIL), 8)
             elif b[p] == 0xFF: k = 1; self.fill += 1
             else:

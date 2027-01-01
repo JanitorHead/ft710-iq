@@ -10,7 +10,7 @@ def read():
     u = stream.Units()
     while b := R.stdout.read(16384):
         for kind, f in u.feed(b):
-            if kind != "fpga": q = f[192 if kind == "status" else 3104:]; last[:] = [q[:4] in (b"RC01", b"RC02", b"RC03"), int.from_bytes(q[4:8], "little")]
+            if kind != "fpga": q = f[192 if kind == "status" else 3104:]; last[:] = [q[:4] in (b"RC01", b"RC02", b"RC03", b"RC04"), int.from_bytes(q[4:8], "little")]
 threading.Thread(target=read, daemon=True).start()
 def say(t=.12, **k): R.stdin.write(remote.message(**{"number": number, **k})); R.stdin.flush(); time.sleep(t)
 def photo(name):

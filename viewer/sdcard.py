@@ -33,7 +33,7 @@ class Sender:
     def feed(self, kind, b):
         if kind not in ("block", "status") or self.over: return
         q = b[192 if kind == "status" else 3104:][:16]
-        if q[:4] != b"RC03":                                                            # a block now and then comes without it
+        if q[:4] not in (b"RC03", b"RC04"):                                                            # a block now and then comes without it
             if self.clock() - self.t > 2: self.stop("this radio cannot take files over USB: it needs display 01-95 or later")
             return
         self.can = True; done, error, mode, at = struct.unpack("<3BxI", q[8:])
