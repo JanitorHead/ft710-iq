@@ -217,7 +217,7 @@ venv/bin/python viewer/viewer.py                 # the radio
   sudo udevadm control --reload && sudo udevadm trigger
   ```
 - **Only one program at a time** can read the radio through that bridge.
-- All options: `viewer.py --help`. To add it to the applications menu: `PYTHON=$PWD/venv/bin/python viewer/install.sh`.
+- All options: `viewer.py --help`. To add it to the applications menu: `PYTHON=$PWD/venv/bin/python viewer/install.sh`. Options written after it stay in the menu entry, also when you install again.
 
 ## The modified firmware
 
